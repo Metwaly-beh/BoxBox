@@ -1,0 +1,23 @@
+# Python environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Notebook checkpoints
+.ipynb_checkpoints/
+
+# Generated pipeline artifacts & FastF1 caches
+artifacts/
+fastf1_cache/
+*.joblib
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+GUIDE_CHEATSHEET.md
