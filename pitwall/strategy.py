@@ -141,7 +141,8 @@ def scenario_from_row(df: pd.DataFrame, idx: int, model, features: list[str], cf
     """Turn one dataset row (a driver at the end of a lap) into a PitScenario via the forecast model."""
     row = df.loc[[idx]]
     pace_ref = float(row["pace_ref"].iloc[0])
-    forecast = pace_ref + model.predict(row[features])[0]
+    raw_pred = model.predict_at(df, idx, features) if hasattr(model, "predict_at") else model.predict(row[features])
+    forecast = pace_ref + raw_pred[0]
 
     r = row.iloc[0]
     stint = df[(df["race_id"] == r["race_id"]) & (df["Driver"] == r["Driver"])

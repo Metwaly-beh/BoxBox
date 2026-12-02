@@ -14,7 +14,7 @@ Given a driver's current lap, tyre state, telemetry summary and track conditions
 3. [Quick start](#quick-start)
 4. [Repository layout](#repository-layout)
 5. [Part 1 - data, baselines, decision layer](#part-1---data-baselines-decision-layer)
-6. [Part 2 - NumPy network and sequence model](#part-2---numpy-network-and-sequence-model-planned)
+6. [Part 2 - NumPy network and sequence model](#part-2---numpy-network-and-sequence-model)
 7. [Evaluation protocol](#evaluation-protocol)
 8. [Verification status](#verification-status)
 9. [Assumptions and limitations](#assumptions-and-limitations)
@@ -40,7 +40,7 @@ FastF1 laps + weather (+ optional car telemetry)
   splits.py     whole races to train / val / test   (splits.json = shared contract)
         |
         +--> models.py       persistence, Ridge, XGBoost            (Part 1)
-        +--> NumPy MLP, GRU / 1D-CNN                                (Part 2, planned)
+        +--> neural.py       NumPy MLP, Temporal 1D-CNN              (Part 2)
         |
         v
   evaluate.py   MAE per lap ahead, cumulative 5-lap error, breakdowns
@@ -81,9 +81,9 @@ The outputs are the optimal pit lap, the **pit window** (all laps within 1 s of 
 | FastF1 ingestion, cleaning, fuel correction, weather alignment, splits | Person 1 | Built |
 | Ridge and XGBoost baselines, error analysis | Person 1 | Built |
 | Pit-wall decision layer and pit-window chart | Person 1 | Built |
-| NumPy neural-network library with gradient-check tests | Person 2 | Not started |
-| NumPy MLP training and tuning | Person 2 | Not started |
-| Temporal 1D-CNN / GRU extension and three-way comparison | Person 2 | Not started |
+| NumPy neural-network library and gradient-check tests | Person 2 | Built |
+| NumPy MLP training and validation selection | Person 2 | Built |
+| Temporal 1D-CNN extension and model comparison | Person 2 | Built |
 
 ---
 
@@ -127,6 +127,11 @@ pitwall/
   splits.py      seeded split by race (or circuit), saved as JSON
   pit_loss.py    track-specific pit-lane loss estimated from green-flag stops
   models.py      persistence, Ridge, XGBoost, per-horizon wrapper, model selection
+  layers.py      Dense and causal/valid Conv1D NumPy layers
+  activations.py ReLU, tanh, sigmoid, linear + backward passes
+  losses.py      masked MSE, MAE, Huber losses + gradients
+  optimizers.py  SGD with momentum, Adam, optional L2 weight decay
+  neural.py      NumpyMLP and causal TemporalCNN sequence forecaster
   evaluate.py    metrics, breakdowns, error-analysis figure
   strategy.py    pit simulator, recommendation, three-panel chart
   pipeline.py    build_dataset / train_models / recommend_pit
@@ -135,6 +140,7 @@ pitwall/
   cli.py         command-line entry point
 tests/
   test_pitwall.py
+  test_neural.py
 pitwall_colab.ipynb
 requirements.txt
 ```
@@ -198,7 +204,7 @@ All models share one interface: `fit(X, Y[n, 5])` and `predict(X) -> [n, 5]`. Ta
 | Ridge | median imputation, standardisation, alpha chosen from {0.1, 1, 10, 100} on validation |
 | XGBoost | one regressor per horizon, depth {3, 5} x trees {200, 400}, learning rate 0.05, chosen on validation |
 
-The better of Ridge and XGBoost (by cumulative 5-lap error on the test races) is saved for the decision layer.
+In the full pipeline (`train_models`), all Part 1 and Part 2 models are compared by cumulative 5-lap error on the test races and the winner is saved for the decision layer.
 
 ### Error analysis
 `reports/error_analysis.png` shows error versus forecast distance, error by tyre age, predicted versus actual at lap +5, and feature importance. Per-compound, per-tyre-age and per-race tables are written to CSV for deeper digging.
@@ -218,21 +224,21 @@ print(rec.summary(s))
 
 ---
 
-## Part 2 - NumPy network and sequence model (planned)
+## Part 2 - NumPy network and sequence model
 
-Not yet implemented. This section is the specification, so that the two halves fit together.
+The NumPy neural-network primitives, masked multi-output `NumpyMLP`, and causal `TemporalCNN` sequence model are implemented in `layers.py`, `activations.py`, `losses.py`, `optimizers.py`, and `neural.py`. Both neural models ignore missing `NaN` end-of-stint targets, train on the training races with validation early stopping, select model capacity on the validation races, and are evaluated alongside the Part 1 baselines for the saved recommendation model.
 
 **NumPy neural-network library** (`layers.py`, `activations.py`, `losses.py`, `optimizers.py`)
-* Dense layer with forward and backward passes; activations (ReLU, tanh, ...); MSE and MAE/Huber losses; SGD with momentum and Adam.
-* Unit tests that compare analytical gradients with numerical (finite-difference) gradients for every layer, activation and loss.
+* `Dense` and `Conv1D` (valid and causal padding) layers with forward and backward passes; activations (`relu`, `tanh`, `sigmoid`, `linear`); masked `MSE`, `MAE`, and `Huber` losses with analytical gradients; `SGD` with momentum and `Adam` with optional L2 weight decay.
+* Finite-difference gradient-check tests in `tests/test_neural.py` verify analytical gradients for `Dense`, `Conv1D`, all activations, all masked losses, and end-to-end `NumpyMLP` / `TemporalCNN` networks.
 
-**Training the MLP**
+**Training the MLP** (`neural.py`)
 * Input: the same feature matrix as the baselines, standardised using training-set statistics only. Output: 5 values.
-* Learning-rate schedule, weight decay and early stopping on the validation races.
+* Supports validation early stopping (`patience`), inverse-time learning-rate decay, L2 weight decay, configurable activation/loss/optimizer, and validation-based hidden-width selection (`32, 64, 128`).
 
-**Deep-learning extension**
-* A GRU or temporal 1D-CNN over the last *L* laps of per-lap features, predicting the same 5 targets.
-* Compared against the NumPy MLP and the XGBoost baseline on multi-lap degradation-curve accuracy.
+**Deep-learning extension** (`neural.py`)
+* `TemporalCNN` applies two causal `Conv1D` layers over the last *L* laps (default 5) of per-lap stint features (left-padded at stint start with an explicit validity channel so stints never leak across boundaries) to predict the same 5 targets, with channel width (`24, 48`) chosen on validation races.
+* Integrated with `pipeline.py` and `strategy.py` (`scenario_from_row` calls `predict_at` for causal stint history) and compared against `NumpyMLP`, persistence, Ridge, and XGBoost on per-horizon and cumulative 5-lap MAE.
 
 ### Contract between the two halves
 * Same data: `dataset.csv.gz`; inputs from `feature_columns()` in `features.py`; targets `y_1..y_5` (NaN means "not observed", so mask them in the loss).
@@ -249,7 +255,7 @@ Not yet implemented. This section is the specification, so that the two halves f
 * Metrics, in seconds: MAE and RMSE per lap ahead (1-5), and **cumulative 5-lap MAE**, the error of the summed time loss, which is what the pit decision actually consumes.
 * Error breakdowns by compound, tyre age and race.
 
-Results table, to be completed on real data (the Part 2 rows are not yet available):
+Results table, to be completed on real data (generated in `reports/metrics.csv` when `train` runs):
 
 | Model | MAE +1 | MAE +2 | MAE +3 | MAE +4 | MAE +5 | Cum. 5-lap MAE |
 |---|---|---|---|---|---|---|
@@ -257,13 +263,13 @@ Results table, to be completed on real data (the Part 2 rows are not yet availab
 | Ridge | - | - | - | - | - | - |
 | XGBoost | - | - | - | - | - | - |
 | NumPy MLP | - | - | - | - | - | - |
-| GRU / 1D-CNN | - | - | - | - | - | - |
+| Temporal 1D-CNN | - | - | - | - | - | - |
 
 ---
 
 ## Verification status
 
-* **Tested:** cleaning rules, fuel correction, weather alignment, telemetry aggregation, target construction (including no leakage across stints), splits, pit-loss estimation, per-horizon training, and the simulator's logic (closed form versus brute force, monotonicity of the pit lap in pit loss, payback calculation). 26 tests; the offline demo runs end to end.
+* **Tested:** Part 1 (`tests/test_pitwall.py`, 26 tests) covers cleaning rules, fuel correction, weather alignment, telemetry aggregation, target construction, splits, pit-loss estimation, per-horizon training, and the simulator's logic; Part 2 (`tests/test_neural.py`, 13 tests) covers finite-difference gradient checks for `Dense`, `Conv1D`, activations, masked losses, and end-to-end networks, plus optimizer convergence, weight decay, training-only scaling, validation early stopping, causal stint sequence construction, and synthetic evaluation against persistence and the pit simulator.
 * **Synthetic data only so far.** The generator has known ground truth and was used for all numbers produced so far. Those numbers show that the pipeline works, **not** how well it forecasts real races.
 * **Not yet run against live FastF1.** `ingest.py` follows the FastF1 3.x API but has not been executed against the real service. Run `ingest` first and inspect the two sanity tables described above.
 * XGBoost-specific tests are skipped automatically when XGBoost is not installed.

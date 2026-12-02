@@ -4,14 +4,14 @@ from __future__ import annotations
 import logging
 
 import joblib
-import numpy as np
 import pandas as pd
 
 from .clean import clean_laps
 from .config import Config
 from .evaluate import cumulative_mae, error_analysis, plot_error_analysis
 from .features import build_features, feature_columns
-from .models import Persistence, candidates, feature_importance, fit_best
+from .models import Persistence, candidates, feature_importance, fit_best, masked_mae
+from .neural import NumpyMLP, TemporalCNN
 from .pit_loss import circuit_pit_loss, estimate_stop_losses, lookup_pit_loss
 from .splits import apply_split, load_split, make_split, save_split
 from .strategy import fresh_deg_prior, plot_recommendation, recommend, scenario_from_row
@@ -36,7 +36,7 @@ def build_dataset(cfg: Config, raw: pd.DataFrame | None = None, split_by: str = 
 
 
 def train_models(cfg: Config) -> pd.DataFrame:
-    """Fit Ridge + XGBoost (hyper-parameters chosen on val), score all models on the held-out test races."""
+    """Fit baselines + Part 2 neural models (selected on val), score all on the held-out test races."""
     data = read_table(cfg.dataset_path)
     parts = apply_split(data, load_split(cfg.splits_path))
     numeric, categorical = feature_columns(data, cfg)
@@ -50,8 +50,33 @@ def train_models(cfg: Config) -> pd.DataFrame:
         log.info("%s: picked %s (val MAE %.4f)", family, name, scores[name])
         fitted[family], chosen[family] = model, name
 
+    # NumPy MLP configurations are selected using the same validation races.
+    mlp_grid = {f"numpy_mlp(hidden={width})": NumpyMLP(hidden=width, seed=cfg.seed)
+                for width in (32, 64, 128)}
+    mlp_scores = {}
+    for name, model in mlp_grid.items():
+        model.fit(*xy["train"], *xy["val"])
+        mlp_scores[name] = masked_mae(xy["val"][1], model.predict(xy["val"][0]))
+    chosen_mlp = min(mlp_scores, key=mlp_scores.get)
+    log.info("numpy_mlp: picked %s (val MAE %.4f)", chosen_mlp, mlp_scores[chosen_mlp])
+    fitted["numpy_mlp"], chosen["numpy_mlp"] = mlp_grid[chosen_mlp], chosen_mlp
+
+    # Temporal 1D-CNN over the last L laps of each stint, selected on validation races.
+    cnn_grid = {f"temporal_cnn(channels={ch})": TemporalCNN(channels=ch, seed=cfg.seed)
+                for ch in (24, 48)}
+    cnn_scores = {}
+    for name, model in cnn_grid.items():
+        model.fit_df(parts["train"], features, cfg.target_cols, parts["val"])
+        cnn_scores[name] = masked_mae(xy["val"][1], model.predict_df(parts["val"]))
+    chosen_cnn = min(cnn_scores, key=cnn_scores.get)
+    log.info("temporal_cnn: picked %s (val MAE %.4f)", chosen_cnn, cnn_scores[chosen_cnn])
+    fitted["temporal_cnn"], chosen["temporal_cnn"] = cnn_grid[chosen_cnn], chosen_cnn
+
     X_te, Y_te = xy["test"]
-    preds = {name: m.predict(X_te) for name, m in fitted.items()}
+    preds = {
+        name: (m.predict_df(parts["test"]) if hasattr(m, "predict_df") else m.predict(X_te))
+        for name, m in fitted.items()
+    }
     analysis = error_analysis(parts["test"], Y_te, preds)
 
     summary = analysis["horizon"].pivot(index="model", columns="horizon", values="mae").add_prefix("mae_h")
@@ -62,9 +87,11 @@ def train_models(cfg: Config) -> pd.DataFrame:
     for key, table in analysis.items():
         table.to_csv(cfg.reports_dir / f"error_by_{key}.csv", index=False)
 
-    best = "xgboost" if summary.loc["xgboost", "cum5_mae"] <= summary.loc["ridge", "cum5_mae"] else "ridge"
-    plot_error_analysis(analysis, Y_te, preds[best], f"{best} {chosen[best]}",
-                        feature_importance(fitted["xgboost"]), cfg.reports_dir / "error_analysis.png")
+    best = summary["cum5_mae"].idxmin()
+    best_label = f"{best} {chosen[best]}" if best in chosen else best
+    imp_model = fitted[best] if best in ("ridge", "xgboost") else fitted["xgboost"]
+    plot_error_analysis(analysis, Y_te, preds[best], best_label,
+                        feature_importance(imp_model), cfg.reports_dir / "error_analysis.png")
 
     joblib.dump({"model": fitted[best], "name": best, "features": features,
                  "deg_prior": fresh_deg_prior(parts["train"])}, cfg.model_path)
