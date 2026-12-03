@@ -1,0 +1,1271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PitWindow (BoxBox) — Architecture & Motion Graphics Explainer</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #06090f;
+    font-family: 'Segoe UI', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: #f1f5f9;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #stage-wrap {
+    position: relative;
+    width: 100vw; height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+  }
+  svg#scene {
+    width: 100%; height: 100%;
+    max-width: 1920px; max-height: 1080px;
+    aspect-ratio: 16 / 9;
+    display: block;
+    background: #070a11;
+  }
+  .mono { font-family: 'Cascadia Code', 'Consolas', 'JetBrains Mono', monospace; }
+  .hud-controls {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(10px);
+    border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 999px;
+    padding: 8px 18px; display: flex; align-items: center; gap: 14px;
+    opacity: 0; transition: opacity 0.25s; z-index: 20;
+  }
+  body:hover .hud-controls { opacity: 1; }
+  body.capture-mode .hud-controls { display: none !important; }
+  .hud-controls button {
+    background: #e10600; color: #fff; border: none; border-radius: 999px;
+    padding: 5px 14px; font-weight: 700; cursor: pointer; font-size: 13px;
+  }
+  .hud-controls input[type="range"] { width: 320px; accent-color: #00e5ff; cursor: pointer; }
+  .hud-controls span { font-size: 12px; color: #cbd5e1; min-width: 90px; text-align: right; }
+</style>
+</head>
+<body>
+<div id="stage-wrap">
+  <svg id="scene" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <radialGradient id="bgGlow" cx="50%" cy="42%" r="65%">
+        <stop offset="0%" stop-color="#111a2c" />
+        <stop offset="65%" stop-color="#090d16" />
+        <stop offset="100%" stop-color="#05070c" />
+      </radialGradient>
+      <radialGradient id="redGlow" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#e10600" stop-opacity="0.30" />
+        <stop offset="100%" stop-color="#e10600" stop-opacity="0" />
+      </radialGradient>
+      <radialGradient id="cyanGlow" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#00e5ff" stop-opacity="0.22" />
+        <stop offset="100%" stop-color="#00e5ff" stop-opacity="0" />
+      </radialGradient>
+      <linearGradient id="accentLine" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#e10600" />
+        <stop offset="50%" stop-color="#00e5ff" />
+        <stop offset="100%" stop-color="#a855f7" />
+      </linearGradient>
+      <linearGradient id="cardBg" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#131c2e" stop-opacity="0.92" />
+        <stop offset="100%" stop-color="#0c1220" stop-opacity="0.95" />
+      </linearGradient>
+      <linearGradient id="wearFill" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#ff3b30" stop-opacity="0.34" />
+        <stop offset="100%" stop-color="#ff3b30" stop-opacity="0.04" />
+      </linearGradient>
+      <filter id="glowCyan" x="-30%" y="-30%" width="160%" height="160%">
+        <feGaussianBlur stdDeviation="5" result="b" />
+        <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+      </filter>
+      <filter id="glowRed" x="-30%" y="-30%" width="160%" height="160%">
+        <feGaussianBlur stdDeviation="6" result="b" />
+        <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+      </filter>
+      <filter id="glowGreen" x="-30%" y="-30%" width="160%" height="160%">
+        <feGaussianBlur stdDeviation="6" result="b" />
+        <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+      </filter>
+      <pattern id="grid60" width="60" height="60" patternUnits="userSpaceOnUse">
+        <path d="M 60 0 L 0 0 0 60" fill="none" stroke="#1e293b" stroke-width="1" stroke-opacity="0.32" />
+        <circle cx="0" cy="0" r="1.4" fill="#334155" fill-opacity="0.55" />
+      </pattern>
+      <marker id="arrowCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#00e5ff" />
+      </marker>
+      <marker id="arrowPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#a855f7" />
+      </marker>
+      <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#ffb800" />
+      </marker>
+    </defs>
+
+    <!-- Persistent Background -->
+    <rect width="1920" height="1080" fill="url(#bgGlow)" />
+    <g id="bg-grid-layer">
+      <rect x="-60" y="-60" width="2040" height="1200" fill="url(#grid60)" />
+    </g>
+    <circle id="ambient-red" cx="340" cy="240" r="460" fill="url(#redGlow)" />
+    <circle id="ambient-cyan" cx="1580" cy="820" r="520" fill="url(#cyanGlow)" />
+
+    <!-- Persistent Top Telemetry Header -->
+    <g id="top-hud">
+      <rect x="0" y="0" width="1920" height="82" fill="#070b14" fill-opacity="0.88" />
+      <line x1="0" y1="82" x2="1920" y2="82" stroke="#1e293b" stroke-width="1.5" />
+      <rect x="78" y="25" width="8" height="32" rx="2" fill="#e10600" />
+      <text x="100" y="48" fill="#f8fafc" font-size="24" font-weight="800" letter-spacing="3">PITWINDOW</text>
+      <text x="302" y="47" fill="#64748b" font-size="15" font-weight="600" letter-spacing="2" class="mono">// F1 PACE &amp; STRATEGY ENGINE</text>
+
+      <!-- 7-Segment Chapter Bar -->
+      <g id="hud-chapters" transform="translate(650, 26)"></g>
+      <text id="hud-chapter-label" x="960" y="68" text-anchor="middle" fill="#00e5ff" font-size="13" font-weight="700" letter-spacing="2.2" class="mono">01 / OVERVIEW</text>
+
+      <!-- Timecode + Live Dot -->
+      <circle id="hud-live-dot" cx="1645" cy="41" r="5.5" fill="#10b981" />
+      <text x="1662" y="46" fill="#94a3b8" font-size="14" font-weight="700" letter-spacing="1.5" class="mono">TELEMETRY</text>
+      <text id="hud-timecode" x="1842" y="46" text-anchor="end" fill="#f8fafc" font-size="16" font-weight="700" class="mono">00:00.00</text>
+
+      <!-- Bottom thin overall progress line -->
+      <rect x="0" y="1074" width="1920" height="6" fill="#0f172a" />
+      <rect id="hud-progress-bar" x="0" y="1074" width="0" height="6" fill="url(#accentLine)" />
+    </g>
+
+    <!-- Dynamic Scene Layers -->
+    <g id="scene-1" opacity="0"></g>
+    <g id="scene-2" opacity="0"></g>
+    <g id="scene-3" opacity="0"></g>
+    <g id="scene-4" opacity="0"></g>
+    <g id="scene-5" opacity="0"></g>
+    <g id="scene-6" opacity="0"></g>
+    <g id="scene-7" opacity="0"></g>
+  </svg>
+</div>
+
+<div class="hud-controls">
+  <button id="btn-play">Pause</button>
+  <input id="scrubber" type="range" min="0" max="60" step="0.033" value="0" />
+  <span id="time-readout" class="mono">00.0s / 60.0s</span>
+</div>
+
+<script>
+(() => {
+  const DURATION = 60.0;
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  const SCENES = [
+    { id: "scene-1", start: 0.0,  end: 6.5,  label: "01 // THE 22-SECOND GAMBLE" },
+    { id: "scene-2", start: 6.5,  end: 15.5, label: "02 // END-TO-END SYSTEM ARCHITECTURE" },
+    { id: "scene-3", start: 15.5, end: 24.5, label: "03 // PART 1: FUEL CORRECTION & CAUSAL TARGETS" },
+    { id: "scene-4", start: 24.5, end: 34.0, label: "04 // PART 2A: FROM-SCRATCH NUMPY NN ENGINE" },
+    { id: "scene-5", start: 34.0, end: 42.5, label: "05 // PART 2B: CAUSAL 1D-CNN & GRU SEQUENCES" },
+    { id: "scene-6", start: 42.5, end: 51.0, label: "06 // REAL 2026 F1 BENCHMARK (12 GRANDS PRIX)" },
+    { id: "scene-7", start: 51.0, end: 60.0, label: "07 // PIT-WALL SIMULATOR & LIVE REPLAY" },
+  ];
+
+  // --- Easing & math helpers ---
+  const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const invLerp = (a, b, v) => clamp((v - a) / (b - a));
+  const easeOutCubic = t => 1 - Math.pow(1 - clamp(t), 3);
+  const easeInOutCubic = t => {
+    t = clamp(t);
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  };
+  const easeOutBack = t => {
+    t = clamp(t);
+    const c1 = 1.4, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  };
+
+  function el(tag, attrs = {}, parent = null) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+  function txt(str, attrs = {}, parent = null) {
+    const node = el("text", attrs, parent);
+    node.textContent = str;
+    return node;
+  }
+  function card(parent, x, y, w, h, stroke = "#1e293b", rx = 16) {
+    return el("rect", {
+      x, y, width: w, height: h, rx,
+      fill: "url(#cardBg)", stroke, "stroke-width": 1.6
+    }, parent);
+  }
+  function pill(parent, x, y, w, h, label, bg, fg, stroke = "none") {
+    const g = el("g", {}, parent);
+    el("rect", { x, y, width: w, height: h, rx: h / 2, fill: bg, stroke, "stroke-width": 1.2 }, g);
+    txt(label, {
+      x: x + w / 2, y: y + h / 2 + 5, "text-anchor": "middle",
+      fill: fg, "font-size": 13, "font-weight": 700, "letter-spacing": 1.2, class: "mono"
+    }, g);
+    return g;
+  }
+
+  // --- Build persistent chapter pills ---
+  const hudChapG = document.getElementById("hud-chapters");
+  const chapRects = [];
+  for (let i = 0; i < SCENES.length; i++) {
+    chapRects.push(el("rect", {
+      x: i * 90, y: 8, width: 78, height: 6, rx: 3, fill: "#1e293b"
+    }, hudChapG));
+  }
+
+  // =========================================================================
+  // SCENE 1: HERO TITLE & ANIMATED F1 CIRCUIT + PIT LANE
+  // =========================================================================
+  const s1 = document.getElementById("scene-1");
+  const s1TrackPath = el("path", {
+    id: "s1-track",
+    d: "M 320,540 C 320,300 560,210 860,230 C 1140,250 1280,190 1480,260 C 1660,320 1690,520 1560,620 C 1430,720 1240,660 1070,695 C 880,735 760,770 560,740 C 390,715 320,650 320,540 Z",
+    fill: "none", stroke: "#1e293b", "stroke-width": 26, "stroke-linejoin": "round"
+  }, s1);
+  const s1TrackGlow = el("path", {
+    d: s1TrackPath.getAttribute("d"),
+    fill: "none", stroke: "#00e5ff", "stroke-width": 4.5, "stroke-linecap": "round",
+    filter: "url(#glowCyan)", opacity: 0.9
+  }, s1);
+  const s1PitPath = el("path", {
+    d: "M 510,734 C 660,670 840,655 1030,698",
+    fill: "none", stroke: "#e10600", "stroke-width": 5, "stroke-dasharray": "10 8",
+    filter: "url(#glowRed)"
+  }, s1);
+  const s1PitBadge = el("g", { opacity: 0 }, s1);
+  el("rect", { x: 660, y: 618, width: 224, height: 36, rx: 18, fill: "#2a090d", stroke: "#e10600", "stroke-width": 1.6 }, s1PitBadge);
+  txt("PIT LANE  -22.0s LOSS", { x: 772, y: 641, "text-anchor": "middle", fill: "#ff6b6b", "font-size": 13.5, "font-weight": 800, "letter-spacing": 1.3, class: "mono" }, s1PitBadge);
+
+  const s1CarDot = el("circle", { cx: 320, cy: 540, r: 10, fill: "#00e5ff", filter: "url(#glowCyan)" }, s1);
+  const s1CarRing = el("circle", { cx: 320, cy: 540, r: 22, fill: "none", stroke: "#00e5ff", "stroke-width": 2, opacity: 0.6 }, s1);
+
+  // Dark glass center backdrop for razor-sharp hero title legibility
+  const s1Hero = el("g", {}, s1);
+  el("rect", { x: 430, y: 295, width: 1060, height: 290, rx: 24, fill: "#070b14", "fill-opacity": 0.84, stroke: "#1e293b", "stroke-width": 1.5 }, s1Hero);
+  pill(s1Hero, 745, 326, 430, 32, "FORMULA 1 MACHINE LEARNING & STRATEGY", "#141d31", "#00e5ff", "#00e5ff55");
+  txt("PITWINDOW", { x: 960, y: 446, "text-anchor": "middle", fill: "#ffffff", "font-size": 106, "font-weight": 900, "letter-spacing": 10 }, s1Hero);
+  txt("5-Lap Fuel-Corrected Race Pace Forecasting & Optimal Pit-Lap Decision Engine", {
+    x: 960, y: 505, "text-anchor": "middle", fill: "#cbd5e1", "font-size": 25, "font-weight": 500
+  }, s1Hero);
+  txt("Modular Python Package (pitwall)  •  From-Scratch NumPy NN  •  PyTorch 1D-CNN & GRU  •  Live OpenF1", {
+    x: 960, y: 548, "text-anchor": "middle", fill: "#94a3b8", "font-size": 16, class: "mono"
+  }, s1Hero);
+
+  const s1Cards = [];
+  const kpiDefs = [
+    { x: 280, num: "+5 LAPS", title: "MULTI-HORIZON FORECAST", sub: "Same-stint relative pace deltas", color: "#00e5ff" },
+    { x: 750, num: "6 MODELS", title: "CLASSICAL → NUMPY → DL", sub: "Ridge, XGBoost, Scratch MLP, 1D-CNN, GRU", color: "#a855f7" },
+    { x: 1220, num: "2026 LIVE", title: "OPENF1 + COLAB T4 GPU", sub: "12 real GPs verified · 51/51 tests pass", color: "#10b981" },
+  ];
+  kpiDefs.forEach(k => {
+    const g = el("g", { opacity: 0 }, s1);
+    card(g, k.x, 815, 420, 155, k.color + "55", 18);
+    el("rect", { x: k.x + 22, y: 837, width: 6, height: 110, rx: 3, fill: k.color }, g);
+    txt(k.num, { x: k.x + 48, y: 882, fill: "#ffffff", "font-size": 38, "font-weight": 900, class: "mono" }, g);
+    txt(k.title, { x: k.x + 48, y: 916, fill: k.color, "font-size": 14, "font-weight": 800, "letter-spacing": 1.6, class: "mono" }, g);
+    txt(k.sub, { x: k.x + 48, y: 944, fill: "#94a3b8", "font-size": 15 }, g);
+    s1Cards.push(g);
+  });
+  const s1TrackLen = s1TrackGlow.getTotalLength();
+
+  // =========================================================================
+  // SCENE 2: FULL END-TO-END ARCHITECTURE DIAGRAM
+  // =========================================================================
+  const s2 = document.getElementById("scene-2");
+  txt("END-TO-END MODULAR ARCHITECTURE", { x: 95, y: 152, fill: "#ffffff", "font-size": 40, "font-weight": 800, "letter-spacing": 1.5 }, s2);
+  txt("Single-source pitwall/ package unifying Person 1 (Data, Baselines & Strategy) and Person 2 (NumPy NN & DL Sequences)", {
+    x: 95, y: 186, fill: "#94a3b8", "font-size": 19
+  }, s2);
+
+  const archNodes = [
+    {
+      x: 95, y: 245, w: 265, h: 590, color: "#00e5ff", tag: "INPUT FEEDS", title: "Data Sources",
+      items: [
+        { k: "OpenF1 REST API", v: "Zero-auth 2023-2026 GPs\n+ live latest race feed" },
+        { k: "FastF1 Archive", v: "Historical timing + full\ncar throttle/brake data" },
+        { k: "synthetic.py", v: "Ground-truth wear &\npit-loss generator" },
+      ]
+    },
+    {
+      x: 415, y: 245, w: 285, h: 590, color: "#38bdf8", tag: "PERSON 1 // ETL", title: "Ingest → Features",
+      items: [
+        { k: "ingest.py & live.py", v: "Backward weather join\nO(log N) telemetry" },
+        { k: "clean.py", v: "10 auditable rules +\nlinear fuel removal" },
+        { k: "features.py", v: "Causal race medians +\nsame-stint y_1..y_5" },
+        { k: "splits.py", v: "Disjoint whole-race\nsplits.json contract" },
+      ]
+    },
+    {
+      x: 760, y: 245, w: 350, h: 278, color: "#3b82f6", tag: "PERSON 1 // BASELINES", title: "Classical ML (models.py)",
+      items: [
+        { k: "Persistence", v: "Repeats latest lap delta (naive ref)" },
+        { k: "Ridge (PerHorizon)", v: "Train-only scale + L2 alpha grid" },
+        { k: "XGBoost (PerHorizon)", v: "Hist trees · depth {3,5} × n {200,400}" },
+      ]
+    },
+    {
+      x: 760, y: 557, w: 350, h: 278, color: "#a855f7", tag: "PERSON 2 // NEURAL + DL", title: "NumPy NN & Sequence DL",
+      items: [
+        { k: "pitwall/nn/ (Scratch)", v: "Dense, Conv1D, LayerNorm, AdamW, Huber" },
+        { k: "NumPyMLPRegressor", v: "Cosine/Plateau LR + early stopping" },
+        { k: "sequence.py (PyTorch)", v: "Causal Dilated 1D-CNN & Multi-Layer GRU" },
+      ]
+    },
+    {
+      x: 1170, y: 245, w: 275, h: 590, color: "#f59e0b", tag: "VERIFICATION", title: "Evaluation",
+      items: [
+        { k: "Val-Only Selection", v: "Champion chosen purely\non validation races" },
+        { k: "Cumulative 5-Lap MAE", v: "Bootstrapped 95% CIs\non held-out test set" },
+        { k: "Degradation Slope", v: "Multi-lap wear-curve\nshape error (s/lap)" },
+        { k: "Slice Diagnostics", v: "By horizon, compound,\ntyre age & circuit" },
+      ]
+    },
+    {
+      x: 1505, y: 245, w: 320, h: 590, color: "#10b981", tag: "PERSON 1 // DECISION", title: "Pit-Wall Layer",
+      items: [
+        { k: "pit_loss.py", v: "Green-flag circuit stop\nloss (19.6–27.8s)" },
+        { k: "strategy.py", v: "T(k) = worn + pit_loss\n+ fresh_curve" },
+        { k: "Pit Recommendation", v: "BOX vs STAY_OUT,\n1.0s window & payback" },
+        { k: "Live Stint Replay", v: "Lap-by-lap strategy\ndashboard & charts" },
+      ]
+    },
+  ];
+
+  const s2NodeEls = [];
+  archNodes.forEach(n => {
+    const g = el("g", { opacity: 0 }, s2);
+    card(g, n.x, n.y, n.w, n.h, n.color + "77", 16);
+    el("rect", { x: n.x, y: n.y, width: n.w, height: 6, rx: 3, fill: n.color }, g);
+    txt(n.tag, { x: n.x + 20, y: n.y + 34, fill: n.color, "font-size": 12.5, "font-weight": 800, "letter-spacing": 1.6, class: "mono" }, g);
+    txt(n.title, { x: n.x + 20, y: n.y + 64, fill: "#ffffff", "font-size": 22, "font-weight": 800 }, g);
+    el("line", { x1: n.x + 18, y1: n.y + 78, x2: n.x + n.w - 18, y2: n.y + 78, stroke: "#1e293b", "stroke-width": 1.2 }, g);
+
+    const stepH = (n.h - 98) / n.items.length;
+    n.items.forEach((it, idx) => {
+      const iy = n.y + 92 + idx * stepH;
+      el("rect", { x: n.x + 16, y: iy, width: n.w - 32, height: stepH - 12, rx: 10, fill: "#0a101d", stroke: "#1e293b", "stroke-width": 1 }, g);
+      txt(it.k, { x: n.x + 28, y: iy + 24, fill: "#f1f5f9", "font-size": 15, "font-weight": 700, class: "mono" }, g);
+      it.v.split("\n").forEach((line, li) => {
+        txt(line, { x: n.x + 28, y: iy + 45 + li * 19, fill: "#94a3b8", "font-size": 13.5 }, g);
+      });
+    });
+    s2NodeEls.push(g);
+  });
+
+  // Glowing edges + moving data packets between architecture columns
+  const s2EdgeDefs = [
+    { d: "M 360,540 L 415,540", color: "#00e5ff", marker: "url(#arrowCyan)" },
+    { d: "M 700,450 C 730,450 730,384 760,384", color: "#00e5ff", marker: "url(#arrowCyan)" },
+    { d: "M 700,630 C 730,630 730,696 760,696", color: "#a855f7", marker: "url(#arrowPurple)" },
+    { d: "M 1110,384 C 1140,384 1140,450 1170,450", color: "#00e5ff", marker: "url(#arrowCyan)" },
+    { d: "M 1110,696 C 1140,696 1140,630 1170,630", color: "#a855f7", marker: "url(#arrowPurple)" },
+    { d: "M 1445,540 L 1505,540", color: "#ffb800", marker: "url(#arrowAmber)" },
+  ];
+  const s2Edges = [];
+  const s2Packets = [];
+  s2EdgeDefs.forEach(e => {
+    const p = el("path", { d: e.d, fill: "none", stroke: e.color, "stroke-width": 3, "marker-end": e.marker, opacity: 0 }, s2);
+    const dot = el("circle", { cx: 0, cy: 0, r: 5.5, fill: "#ffffff", stroke: e.color, "stroke-width": 2.5, opacity: 0 }, s2);
+    s2Edges.push(p);
+    s2Packets.push({ dot, path: p, len: p.getTotalLength() });
+  });
+
+  // Anti-leakage footer bar
+  const s2Shields = el("g", { opacity: 0 }, s2);
+  card(s2Shields, 95, 875, 1730, 88, "#10b98166", 14);
+  txt("STRICT ANTI-LEAKAGE GUARANTEES", { x: 125, y: 926, fill: "#10b981", "font-size": 15, "font-weight": 800, "letter-spacing": 1.8, class: "mono" }, s2Shields);
+  const shields = [
+    "1. Whole-Race Disjoint Splits",
+    "2. Causal Weather & Medians",
+    "3. Train-Only Scaling & Impute",
+    "4. Validation-Only Champion"
+  ];
+  shields.forEach((sh, idx) => {
+    pill(s2Shields, 475 + idx * 335, 898, 315, 42, sh, "#072019", "#6ee7b7", "#10b98155");
+  });
+
+  // =========================================================================
+  // SCENE 3: PART 1 — FUEL CORRECTION, CLEANING & RELATIVE TARGETS
+  // =========================================================================
+  const s3 = document.getElementById("scene-3");
+  txt("PART 1 // FUEL CORRECTION & RELATIVE TARGET DESIGN", { x: 95, y: 152, fill: "#ffffff", "font-size": 38, "font-weight": 800, "letter-spacing": 1.2 }, s3);
+  txt("Isolating true tyre degradation from fuel burn and removing circuit/car baselines via same-stint relative deltas", {
+    x: 95, y: 186, fill: "#94a3b8", "font-size": 19
+  }, s3);
+
+  // Left card: Fuel correction morph plot
+  card(s3, 95, 220, 835, 740, "#00e5ff55", 18);
+  txt("1. LINEAR FUEL-BURN REMOVAL (clean.py)", { x: 128, y: 264, fill: "#00e5ff", "font-size": 15, "font-weight": 800, "letter-spacing": 1.6, class: "mono" }, s3);
+  txt("pace_fc = lap_time_s − 0.03 s/kg × fuel_kg", { x: 128, y: 300, fill: "#f8fafc", "font-size": 21, "font-weight": 700, class: "mono" }, s3);
+
+  // Animated fuel tank bar
+  txt("FUEL TANK", { x: 128, y: 344, fill: "#94a3b8", "font-size": 13, "font-weight": 700, class: "mono" }, s3);
+  el("rect", { x: 225, y: 329, width: 470, height: 20, rx: 10, fill: "#0b1220", stroke: "#334155" }, s3);
+  const s3FuelFill = el("rect", { x: 227, y: 331, width: 466, height: 16, rx: 8, fill: "#f59e0b" }, s3);
+  const s3FuelTxt = txt("110.0 kg", { x: 710, y: 345, fill: "#fbbf24", "font-size": 15, "font-weight": 800, class: "mono" }, s3);
+
+  // Plot axes inside Left Card (x: 170..880, y: 400..820)
+  el("line", { x1: 170, y1: 820, x2: 880, y2: 820, stroke: "#334155", "stroke-width": 1.5 }, s3);
+  el("line", { x1: 170, y1: 400, x2: 170, y2: 820, stroke: "#334155", "stroke-width": 1.5 }, s3);
+  for (let gy = 460; gy <= 760; gy += 60) {
+    el("line", { x1: 170, y1: gy, x2: 880, y2: gy, stroke: "#1e293b", "stroke-dasharray": "4 6" }, s3);
+  }
+  txt("Lap Time (s)", { x: 132, y: 610, fill: "#64748b", "font-size": 14, transform: "rotate(-90 132 610)", "text-anchor": "middle", class: "mono" }, s3);
+  txt("Stint Tyre Life (laps 2 → 24)", { x: 525, y: 858, fill: "#64748b", "font-size": 14, "text-anchor": "middle", class: "mono" }, s3);
+
+  // Synthetic stint curve data (20 points)
+  const s3RawPts = [];
+  const s3FcPts = [];
+  for (let i = 0; i < 20; i++) {
+    const px = 190 + i * 35;
+    // Raw lap time starts higher (heavy fuel) and drops slightly then flattens
+    const rawSec = 91.6 - 0.095 * i + 0.0028 * i * i + Math.sin(i * 1.7) * 0.08;
+    // Fuel-corrected pace starts lower (empty tank equivalent) and rises cleanly with wear
+    const fcSec = 88.4 + 0.055 * i + 0.0042 * i * i + Math.sin(i * 1.7) * 0.08;
+    const toY = sec => 800 - (sec - 87.8) * 78;
+    s3RawPts.push([px, toY(rawSec)]);
+    s3FcPts.push([px, toY(fcSec)]);
+  }
+  const ptsToD = pts => pts.map((p, i) => `${i === 0 ? "M" : "L"} ${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+  const s3RawLine = el("path", { d: ptsToD(s3RawPts), fill: "none", stroke: "#64748b", "stroke-width": 3, "stroke-dasharray": "8 6" }, s3);
+  const s3MorphLine = el("path", { d: ptsToD(s3RawPts), fill: "none", stroke: "#00e5ff", "stroke-width": 4.5, filter: "url(#glowCyan)" }, s3);
+
+  // Outlier markers (flashed & removed)
+  const s3Outliers = [
+    { x: 330, y: 455, lbl: "SC LAP" },
+    { x: 575, y: 425, lbl: "MAD > 3.5σ" },
+    { x: 750, y: 468, lbl: ">107% TRAFFIC" },
+  ].map(o => {
+    const g = el("g", {}, s3);
+    el("circle", { cx: o.x, cy: o.y, r: 9, fill: "#ff3b30", filter: "url(#glowRed)" }, g);
+    el("circle", { cx: o.x, cy: o.y, r: 17, fill: "none", stroke: "#ff3b30", "stroke-width": 2, "stroke-dasharray": "4 3" }, g);
+    txt(o.lbl, { x: o.x, y: o.y - 24, "text-anchor": "middle", fill: "#fca5a5", "font-size": 12, "font-weight": 800, class: "mono" }, g);
+    return g;
+  });
+
+  // Legend at bottom of Left Card
+  el("line", { x1: 170, y1: 912, x2: 215, y2: 912, stroke: "#64748b", "stroke-width": 3, "stroke-dasharray": "8 6" }, s3);
+  txt("Raw lap time (hides wear under fuel burn)", { x: 226, y: 917, fill: "#94a3b8", "font-size": 14 }, s3);
+  el("line", { x1: 545, y1: 912, x2: 590, y2: 912, stroke: "#00e5ff", "stroke-width": 4 }, s3);
+  txt("pace_fc (exposes true tyre wear)", { x: 602, y: 917, fill: "#e2e8f0", "font-size": 14, "font-weight": 700 }, s3);
+
+  // Right card: Same-stint relative targets y_1..y_5 & NaN masking
+  card(s3, 975, 220, 850, 740, "#a855f755", 18);
+  txt("2. SAME-STINT RELATIVE TARGETS (features.py)", { x: 1010, y: 264, fill: "#c084fc", "font-size": 15, "font-weight": 800, "letter-spacing": 1.6, class: "mono" }, s3);
+  txt("y_h = pace_fc(t + h) − pace_ref(t),   h ∈ {1..5}", { x: 1010, y: 300, fill: "#f8fafc", "font-size": 21, "font-weight": 700, class: "mono" }, s3);
+  txt("Removes circuit & team pace offsets (74s Monaco vs 106s Spa) so models learn wear", { x: 1010, y: 336, fill: "#94a3b8", "font-size": 15 }, s3);
+
+  // Lap timeline blocks: Laps 18..25
+  const lapX0 = 1020, lapW = 86, lapGap = 11, lapY = 540;
+  const lapMeta = [
+    { n: 18, role: "hist" }, { n: 19, role: "hist" }, { n: 20, role: "now" },
+    { n: 21, role: "h1", h: "+1" }, { n: 22, role: "h2", h: "+2" },
+    { n: 23, role: "h3", h: "+3" }, { n: 24, role: "h4", h: "+4" },
+    { n: 25, role: "pit", h: "+5 (NaN)" },
+  ];
+  lapMeta.forEach((lm, idx) => {
+    const lx = lapX0 + idx * (lapW + lapGap);
+    const isHist = lm.role === "hist" || lm.role === "now";
+    const isPit = lm.role === "pit";
+    const fill = lm.role === "now" ? "#0b2e42" : isHist ? "#0e1b2d" : isPit ? "#2a1215" : "#0b241d";
+    const stroke = lm.role === "now" ? "#00e5ff" : isHist ? "#38bdf866" : isPit ? "#f59e0b" : "#10b98188";
+    el("rect", { x: lx, y: lapY, width: lapW, height: 96, rx: 12, fill, stroke, "stroke-width": lm.role === "now" ? 2.8 : 1.5 }, s3);
+    txt(`LAP ${lm.n}`, { x: lx + lapW / 2, y: lapY + 34, "text-anchor": "middle", fill: "#94a3b8", "font-size": 12.5, "font-weight": 700, class: "mono" }, s3);
+    txt(lm.role === "now" ? "t (NOW)" : lm.role === "hist" ? `t${idx - 2}` : lm.h, {
+      x: lx + lapW / 2, y: lapY + 68, "text-anchor": "middle",
+      fill: lm.role === "now" ? "#00e5ff" : isPit ? "#fbbf24" : isHist ? "#cbd5e1" : "#6ee7b7",
+      "font-size": isPit ? 13 : 16, "font-weight": 800, class: "mono"
+    }, s3);
+  });
+
+  // pace_ref bracket over laps 18..20
+  el("path", { d: "M 1025,656 L 1025,672 L 1295,672 L 1295,656", fill: "none", stroke: "#00e5ff", "stroke-width": 2.5 }, s3);
+  txt("pace_ref = mean(last 3 laps)", { x: 1160, y: 700, "text-anchor": "middle", fill: "#00e5ff", "font-size": 14, "font-weight": 700, class: "mono" }, s3);
+
+  // Vertical PIT STOP wall between lap 24 and lap 25
+  const pitWallX = lapX0 + 7 * (lapW + lapGap) - 5;
+  el("line", { x1: pitWallX, y1: 392, x2: pitWallX, y2: 710, stroke: "#e10600", "stroke-width": 3, "stroke-dasharray": "8 6" }, s3);
+  pill(s3, pitWallX - 70, 358, 140, 28, "PIT STOP WALL", "#3b0a10", "#ff6b6b", "#e10600");
+
+  // 5 forecast arcs from Lap 20 (idx 2) to laps 21..25
+  const s3Arcs = [];
+  const xNow = lapX0 + 2 * (lapW + lapGap) + lapW / 2;
+  for (let h = 1; h <= 5; h++) {
+    const xDst = lapX0 + (2 + h) * (lapW + lapGap) + lapW / 2;
+    const peakY = lapY - 38 - h * 26;
+    const isNan = h === 5;
+    const p = el("path", {
+      d: `M ${xNow},${lapY} Q ${(xNow + xDst) / 2},${peakY} ${xDst},${lapY}`,
+      fill: "none", stroke: isNan ? "#f59e0b" : "#10b981", "stroke-width": isNan ? 2.5 : 3.2,
+      "stroke-dasharray": isNan ? "6 6" : "none"
+    }, s3);
+    const lblX = isNan ? xDst + 2 : xDst - 10;
+    const lblY = isNan ? 452 : (lapY - 12 - h * 15);
+    const lbl = txt(isNan ? "y_5 = NaN" : `y_${h}`, {
+      x: lblX, y: lblY, "text-anchor": "middle",
+      fill: isNan ? "#fbbf24" : "#6ee7b7", "font-size": 13, "font-weight": 800, class: "mono", opacity: 0
+    }, s3);
+    s3Arcs.push({ path: p, len: p.getTotalLength(), lbl });
+  }
+
+  // Causal feature badges at bottom of Right Card
+  card(s3, 1010, 745, 780, 185, "#334155", 14);
+  txt("23 ENGINEERED INPUT FEATURES (STRICTLY CAUSAL)", { x: 1036, y: 780, fill: "#cbd5e1", "font-size": 14, "font-weight": 800, "letter-spacing": 1.4, class: "mono" }, s3);
+  const featPills = [
+    ["TyreLife · stint_lap · deg_so_far", "#00e5ff"],
+    ["lag_delta_0..2 · pace_slope", "#38bdf8"],
+    ["Compound (SOFT / MED / HARD)", "#f59e0b"],
+    ["TrackTemp · AirTemp · Humidity", "#10b981"],
+    ["Causal Speed/Throttle Medians", "#a855f7"],
+    ["fuel_kg · FreshTyre · Position", "#94a3b8"],
+  ];
+  featPills.forEach(([label, col], i) => {
+    const colIdx = i % 2, rowIdx = Math.floor(i / 2);
+    pill(s3, 1036 + colIdx * 370, 798 + rowIdx * 40, 355, 32, label, "#0a101d", col, col + "44");
+  });
+
+  // =========================================================================
+  // SCENE 4: PART 2A — FROM-SCRATCH NUMPY NEURAL NETWORK ENGINE
+  // =========================================================================
+  const s4 = document.getElementById("scene-4");
+  txt("PART 2A // FROM-SCRATCH NUMPY NEURAL NETWORK ENGINE", { x: 95, y: 152, fill: "#ffffff", "font-size": 38, "font-weight": 800, "letter-spacing": 1.2 }, s4);
+  txt("Vectorized backpropagation in pure NumPy (pitwall/nn/) — mathematically proven by central finite-difference checks", {
+    x: 95, y: 186, fill: "#94a3b8", "font-size": 19
+  }, s4);
+
+  // Left card: Interactive Neural Network topology
+  card(s4, 95, 215, 1020, 745, "#00e5ff55", 18);
+  const s4PhaseBadge = pill(s4, 128, 244, 340, 34, "FORWARD PASS:  Z = X W + b", "#08293a", "#00e5ff", "#00e5ff88");
+  const s4PhaseText = s4PhaseBadge.querySelector("text");
+  const s4PhaseRect = s4PhaseBadge.querySelector("rect");
+
+  const nnCols = [
+    { x: 205, n: 6, label: "INPUT", sub: "23 features", color: "#38bdf8" },
+    { x: 465, n: 7, label: "HIDDEN 1", sub: "Dense(64)+LN+SiLU", color: "#00e5ff" },
+    { x: 725, n: 5, label: "HIDDEN 2", sub: "Dense(32)+LN+SiLU", color: "#a855f7" },
+    { x: 985, n: 5, label: "OUTPUT", sub: "y_1 .. y_5", color: "#10b981" },
+  ];
+  const nnNodes = [];
+  const nnEdges = [];
+  const nnEdgeGroup = el("g", {}, s4);
+  const nnNodeGroup = el("g", {}, s4);
+
+  nnCols.forEach((col, ci) => {
+    const arr = [];
+    const span = 420;
+    const startY = 555 - span / 2;
+    for (let i = 0; i < col.n; i++) {
+      const cy = col.n === 1 ? 555 : startY + (i / (col.n - 1)) * span;
+      arr.push({ x: col.x, y: cy, ci, i });
+    }
+    nnNodes.push(arr);
+    txt(col.label, { x: col.x, y: 815, "text-anchor": "middle", fill: "#f1f5f9", "font-size": 14, "font-weight": 800, class: "mono" }, s4);
+    txt(col.sub, { x: col.x, y: 838, "text-anchor": "middle", fill: "#94a3b8", "font-size": 13, class: "mono" }, s4);
+  });
+
+  for (let c = 0; c < nnNodes.length - 1; c++) {
+    for (const a of nnNodes[c]) {
+      for (const b of nnNodes[c + 1]) {
+        const line = el("line", {
+          x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+          stroke: "#334155", "stroke-width": 1.3, opacity: 0.45
+        }, nnEdgeGroup);
+        nnEdges.push({ line, layer: c, x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+      }
+    }
+  }
+  const nnNodeEls = [];
+  nnNodes.forEach((col, ci) => {
+    col.forEach((n, idx) => {
+      const isMasked = ci === 3 && idx === 4;
+      const circ = el("circle", {
+        cx: n.x, cy: n.y, r: 16,
+        fill: isMasked ? "#2b1908" : "#0e172a",
+        stroke: isMasked ? "#f59e0b" : nnCols[ci].color,
+        "stroke-width": 2.6
+      }, nnNodeGroup);
+      if (ci === 3) {
+        txt(isMasked ? "NaN" : `y_${idx + 1}`, {
+          x: n.x + 28, y: n.y + 5, fill: isMasked ? "#fbbf24" : "#6ee7b7",
+          "font-size": 13.5, "font-weight": 800, class: "mono"
+        }, nnNodeGroup);
+      }
+      nnNodeEls.push({ circ, ci, idx, isMasked });
+    });
+  });
+
+  // Bottom optimization pills inside Left Card
+  const s4OptBar = el("g", {}, s4);
+  pill(s4OptBar, 130, 882, 230, 42, "HuberLoss (NaN-masked)", "#16112b", "#c084fc", "#a855f766");
+  pill(s4OptBar, 380, 882, 240, 42, "AdamW (Decoupled WD)", "#28190a", "#fbbf24", "#f59e0b66");
+  pill(s4OptBar, 640, 882, 220, 42, "Cosine / Plateau LR", "#08293a", "#38bdf8", "#00e5ff66");
+  pill(s4OptBar, 880, 882, 200, 42, "Early Stopping", "#07241a", "#6ee7b7", "#10b98166");
+
+  // Right card: Modular library + Numerical Gradient Check ledger
+  card(s4, 1145, 215, 680, 745, "#a855f755", 18);
+  txt("MODULAR LIBRARY (pitwall/nn/)", { x: 1180, y: 260, fill: "#c084fc", "font-size": 15, "font-weight": 800, "letter-spacing": 1.6, class: "mono" }, s4);
+  const nnMods = [
+    ["layers.py", "Dense · Conv1D (causal) · LayerNorm · Dropout · Sequential"],
+    ["activations.py", "Sigmoid · Tanh · ReLU · LeakyReLU · SiLU · Linear"],
+    ["losses.py", "NaN-masked MSE · MAE · Huber (zero grad on NaN)"],
+    ["optimizers.py", "SGD+Mom · AdamW · Step/Cosine/Plateau LR · Clip"],
+  ];
+  nnMods.forEach(([f, desc], i) => {
+    const my = 282 + i * 64;
+    el("rect", { x: 1178, y: my, width: 614, height: 52, rx: 10, fill: "#0a101d", stroke: "#1e293b" }, s4);
+    txt(f, { x: 1196, y: my + 24, fill: "#00e5ff", "font-size": 14.5, "font-weight": 800, class: "mono" }, s4);
+    txt(desc, { x: 1196, y: my + 43, fill: "#94a3b8", "font-size": 13.5 }, s4);
+  });
+
+  el("line", { x1: 1178, y1: 558, x2: 1792, y2: 558, stroke: "#1e293b", "stroke-width": 1.5 }, s4);
+  txt("FINITE-DIFFERENCE GRADIENT CHECK (ε = 1e-6)", { x: 1180, y: 594, fill: "#10b981", "font-size": 15, "font-weight": 800, "letter-spacing": 1.4, class: "mono" }, s4);
+  txt("df/dθ  ≈  [ f(θ + ε) − f(θ − ε) ] / 2ε    (pass < 1e-6)", { x: 1180, y: 622, fill: "#94a3b8", "font-size": 14, class: "mono" }, s4);
+
+  const gradRows = [
+    ["SequentialMLP::fc1.W", "2.27e-08"],
+    ["SequentialConv1D::conv1.W", "3.60e-08"],
+    ["LayerNorm::gamma (2D & 3D)", "1.14e-09"],
+    ["HuberLoss (NaN-masked)", "5.69e-10"],
+    ["SiLU / ReLU / Tanh / Sigmoid", "< 7.5e-09"],
+  ];
+  const s4GradEls = [];
+  gradRows.forEach(([comp, err], i) => {
+    const gy = 642 + i * 44;
+    const g = el("g", { opacity: 0 }, s4);
+    el("rect", { x: 1178, y: gy, width: 614, height: 36, rx: 8, fill: "#081814", stroke: "#10b98133" }, g);
+    txt(comp, { x: 1194, y: gy + 23, fill: "#e2e8f0", "font-size": 14, "font-weight": 600, class: "mono" }, g);
+    txt(err, { x: 1665, y: gy + 23, "text-anchor": "end", fill: "#6ee7b7", "font-size": 14, "font-weight": 800, class: "mono" }, g);
+    pill(g, 1690, gy + 5, 88, 26, "PASS ✓", "#064e3b", "#6ee7b7");
+    s4GradEls.push(g);
+  });
+
+  const s4TestBadge = el("g", { opacity: 0 }, s4);
+  el("rect", { x: 1178, y: 874, width: 614, height: 56, rx: 14, fill: "#064e3b", stroke: "#10b981", "stroke-width": 2 }, s4TestBadge);
+  txt("51 / 51 UNIT & GRADIENT-CHECK TESTS PASS", { x: 1485, y: 909, "text-anchor": "middle", fill: "#ecfdf5", "font-size": 18, "font-weight": 900, "letter-spacing": 1.6, class: "mono" }, s4TestBadge);
+
+  // =========================================================================
+  // SCENE 5: PART 2B — CAUSAL 1D-CNN & GRU SEQUENCE EXTENSION
+  // =========================================================================
+  const s5 = document.getElementById("scene-5");
+  txt("PART 2B // DEEP LEARNING SEQUENCE EXTENSION", { x: 95, y: 152, fill: "#ffffff", "font-size": 38, "font-weight": 800, "letter-spacing": 1.2 }, s5);
+  txt("Vectorized 8-lap causal stint windows (L=8, F+1) capturing multi-lap wear curvature with zero future or cross-stint leakage", {
+    x: 95, y: 186, fill: "#94a3b8", "font-size": 19
+  }, s5);
+
+  // Top Strip: 8-lap causal stint tensor
+  card(s5, 95, 210, 1730, 162, "#00e5ff55", 16);
+  txt("CAUSAL STINT TENSOR  (N, seq_len=8, F+1)  —  built via vectorized sliding_window_view", {
+    x: 128, y: 245, fill: "#00e5ff", "font-size": 15, "font-weight": 800, "letter-spacing": 1.4, class: "mono"
+  }, s5);
+  const s5Tiles = [];
+  for (let i = 0; i < 8; i++) {
+    const tx = 128 + i * 206;
+    const isPad = i < 2;
+    const isCur = i === 7;
+    const g = el("g", {}, s5);
+    el("rect", {
+      x: tx, y: 266, width: 188, height: 84, rx: 12,
+      fill: isCur ? "#093042" : isPad ? "#111622" : "#0e1a2e",
+      stroke: isCur ? "#00e5ff" : isPad ? "#334155" : "#38bdf866",
+      "stroke-width": isCur ? 2.8 : 1.5,
+      "stroke-dasharray": isPad ? "5 4" : "none"
+    }, g);
+    txt(isPad ? "LEFT PAD (0)" : isCur ? "LAP t (NOW)" : `LAP t − ${7 - i}`, {
+      x: tx + 94, y: 298, "text-anchor": "middle",
+      fill: isCur ? "#00e5ff" : isPad ? "#64748b" : "#e2e8f0",
+      "font-size": 14.5, "font-weight": 800, class: "mono"
+    }, g);
+    txt(`valid_mask = ${isPad ? "0.0" : "1.0"}`, {
+      x: tx + 94, y: 328, "text-anchor": "middle",
+      fill: isPad ? "#475569" : "#6ee7b7", "font-size": 13, class: "mono"
+    }, g);
+    s5Tiles.push(g);
+  }
+  const s5ScanRect = el("rect", { x: 128, y: 262, width: 188, height: 92, rx: 14, fill: "none", stroke: "#00e5ff", "stroke-width": 3, filter: "url(#glowCyan)", opacity: 0.9 }, s5);
+
+  // Bottom Left Card: Causal Dilated 1D-CNN
+  card(s5, 95, 400, 845, 560, "#a855f766", 18);
+  pill(s5, 128, 428, 250, 32, "ARCHITECTURE 1 // 1D-CNN", "#24123b", "#d8b4fe", "#a855f788");
+  txt("Causal Dilated Temporal CNN (seq_cnn)", { x: 128, y: 492, fill: "#ffffff", "font-size": 24, "font-weight": 800 }, s5);
+  txt("Left-only causal padding (d=1, d=2) + LayerNorm + GELU + Current-Lap Skip", { x: 128, y: 522, fill: "#94a3b8", "font-size": 15 }, s5);
+
+  // 3 stacked rows of 8 temporal nodes inside CNN card (clear left margin for labels)
+  const cnnRowsY = [785, 690, 595];
+  const cnnX = i => 255 + i * 76;
+  const s5CnnArcs = [];
+  // Dilation=1 edges (row 0 -> row 1 for nodes 3..7)
+  for (let dst = 2; dst < 8; dst++) {
+    for (let k = 0; k < 3; k++) {
+      const src = dst - k;
+      if (src >= 0) {
+        const l = el("line", { x1: cnnX(src), y1: cnnRowsY[0], x2: cnnX(dst), y2: cnnRowsY[1], stroke: "#38bdf8", "stroke-width": dst === 7 ? 2.6 : 1.1, opacity: dst === 7 ? 0.9 : 0.25 }, s5);
+        s5CnnArcs.push({ el: l, stage: 0, highlight: dst === 7 });
+      }
+    }
+  }
+  // Dilation=2 edges (row 1 -> row 2 to final node 7)
+  [7, 5, 3].forEach(src => {
+    const l = el("line", { x1: cnnX(src), y1: cnnRowsY[1], x2: cnnX(7), y2: cnnRowsY[2], stroke: "#c084fc", "stroke-width": 3.4, filter: "url(#glowCyan)" }, s5);
+    s5CnnArcs.push({ el: l, stage: 1, highlight: true });
+  });
+  // Current-lap skip arc
+  el("path", { d: `M ${cnnX(7)},${cnnRowsY[0]} C ${cnnX(7) + 86},${cnnRowsY[0] - 40} ${cnnX(7) + 86},${cnnRowsY[2] + 35} ${cnnX(7) + 18},${cnnRowsY[2]}`, fill: "none", stroke: "#10b981", "stroke-width": 3, "stroke-dasharray": "7 5" }, s5);
+  txt("SKIP", { x: cnnX(7) + 74, y: 695, fill: "#6ee7b7", "font-size": 12.5, "font-weight": 800, class: "mono" }, s5);
+
+  cnnRowsY.forEach((ry, ri) => {
+    for (let i = 0; i < 8; i++) {
+      const active = (ri === 0) || (ri === 1 && (i === 7 || i === 5 || i === 3)) || (ri === 2 && i === 7);
+      el("circle", {
+        cx: cnnX(i), cy: ry, r: active ? 10 : 6.5,
+        fill: ri === 2 && i === 7 ? "#10b981" : active ? "#172554" : "#0f172a",
+        stroke: ri === 2 && i === 7 ? "#6ee7b7" : ri === 1 ? "#c084fc" : "#38bdf8",
+        "stroke-width": active ? 2.4 : 1.2, opacity: active ? 1 : 0.4
+      }, s5);
+    }
+  });
+  txt("Input L=8", { x: 126, y: 790, fill: "#94a3b8", "font-size": 13, "font-weight": 700, class: "mono" }, s5);
+  txt("Conv d=1", { x: 126, y: 695, fill: "#38bdf8", "font-size": 13, "font-weight": 700, class: "mono" }, s5);
+  txt("Conv d=2", { x: 126, y: 600, fill: "#c084fc", "font-size": 13, "font-weight": 700, class: "mono" }, s5);
+  txt("5-LAP HEAD", { x: cnnX(7), y: 568, "text-anchor": "middle", fill: "#6ee7b7", "font-size": 12.5, "font-weight": 800, class: "mono" }, s5);
+
+  el("rect", { x: 128, y: 856, width: 778, height: 74, rx: 12, fill: "#0a101d", stroke: "#a855f755" }, s5);
+  txt("SYNTHETIC TRUTH CHAMPION:  0.557s Cum-5 MAE  (beats XGBoost 0.575s)", { x: 152, y: 888, fill: "#e9d5ff", "font-size": 15.5, "font-weight": 800, class: "mono" }, s5);
+  txt("Includes pure-NumPy Conv1D zero-PyTorch fallback (NumPyTemporalCNNRegressor)", { x: 152, y: 914, fill: "#94a3b8", "font-size": 14 }, s5);
+
+  // Bottom Right Card: Multi-Layer GRU
+  card(s5, 980, 400, 845, 560, "#10b98166", 18);
+  pill(s5, 1013, 428, 250, 32, "ARCHITECTURE 2 // GRU", "#07241a", "#6ee7b7", "#10b98188");
+  txt("Multi-Layer Recurrent GRU (seq_gru)", { x: 1013, y: 492, fill: "#ffffff", "font-size": 24, "font-weight": 800 }, s5);
+  txt("2-layer gated recurrent state tracking stint wear momentum + Current-Lap Skip", { x: 1013, y: 522, fill: "#94a3b8", "font-size": 15 }, s5);
+
+  const gruSteps = ["t−3", "t−2", "t−1", "t (NOW)"];
+  const s5GruCells = [];
+  gruSteps.forEach((st, idx) => {
+    const gx = 1030 + idx * 190;
+    const gy = 635;
+    const box = el("rect", {
+      x: gx, y: gy, width: 136, height: 112, rx: 14,
+      fill: idx === 3 ? "#082d22" : "#0d1929", stroke: idx === 3 ? "#10b981" : "#38bdf877", "stroke-width": idx === 3 ? 2.8 : 1.6
+    }, s5);
+    txt("GRU CELL", { x: gx + 68, y: gy + 36, "text-anchor": "middle", fill: "#6ee7b7", "font-size": 13, "font-weight": 800, class: "mono" }, s5);
+    txt(`h(${st})`, { x: gx + 68, y: gy + 66, "text-anchor": "middle", fill: "#ffffff", "font-size": 19, "font-weight": 800, class: "mono" }, s5);
+    txt("z_t · r_t gates", { x: gx + 68, y: gy + 94, "text-anchor": "middle", fill: "#94a3b8", "font-size": 12, class: "mono" }, s5);
+    if (idx < 3) {
+      el("line", { x1: gx + 136, y1: gy + 56, x2: gx + 184, y2: gy + 56, stroke: "#10b981", "stroke-width": 3, "marker-end": "url(#arrowCyan)" }, s5);
+    }
+    s5GruCells.push(box);
+  });
+  const s5GruPulse = el("circle", { cx: 1098, cy: 691, r: 9, fill: "#6ee7b7", filter: "url(#glowGreen)" }, s5);
+
+  // Residual skip & head label
+  el("path", { d: "M 1668,747 L 1668,795 L 1756,795 L 1756,691 L 1736,691", fill: "none", stroke: "#00e5ff", "stroke-width": 2.5, "stroke-dasharray": "6 4" }, s5);
+  txt("CONCAT(h_t, x_t) → MLP HEAD → [ y_1 .. y_5 ]", { x: 1402, y: 815, "text-anchor": "middle", fill: "#00e5ff", "font-size": 15, "font-weight": 800, class: "mono" }, s5);
+
+  el("rect", { x: 1013, y: 856, width: 778, height: 74, rx: 12, fill: "#071a14", stroke: "#10b98166" }, s5);
+  txt("REAL 2026 F1 VAL CHAMPION:  1.398s Val · 1.030s Test Cum-5 MAE", { x: 1037, y: 888, fill: "#6ee7b7", "font-size": 15.5, "font-weight": 800, class: "mono" }, s5);
+  txt("Lowest degradation slope error (0.062 s/lap) across 12 real 2026 Grands Prix", { x: 1037, y: 914, fill: "#94a3b8", "font-size": 14 }, s5);
+
+  // =========================================================================
+  // SCENE 6: REAL 2026 F1 BENCHMARK RESULTS & MEASURED PIT LOSSES
+  // =========================================================================
+  const s6 = document.getElementById("scene-6");
+  txt("REAL 2026 F1 BENCHMARK // 12 GRANDS PRIX", { x: 95, y: 152, fill: "#ffffff", "font-size": 38, "font-weight": 800, "letter-spacing": 1.2 }, s6);
+  txt("14,252 raw laps → 9,033 clean laps via OpenF1  •  Whole-race held-out test split  •  Bootstrapped 95% CIs", {
+    x: 95, y: 186, fill: "#94a3b8", "font-size": 19
+  }, s6);
+
+  // Left card: 6-model cumulative 5-lap MAE horizontal bar chart
+  card(s6, 95, 215, 1145, 745, "#00e5ff55", 18);
+  txt("TEST CUMULATIVE 5-LAP MAE (SECONDS, LOWER IS BETTER) + 95% BOOTSTRAP CI", {
+    x: 130, y: 260, fill: "#00e5ff", "font-size": 15, "font-weight": 800, "letter-spacing": 1.3, class: "mono"
+  }, s6);
+
+  const benchData = [
+    { name: "XGBoost", sub: "Best test Cum-5", val: 0.949, lo: 0.886, hi: 1.012, slope: "0.064", meta: "3.8s train", color: "#00e5ff" },
+    { name: "GRU (PyTorch)", sub: "Val champion · best slope", val: 1.030, lo: 0.960, hi: 1.099, slope: "0.062", meta: "8.0s train", color: "#10b981" },
+    { name: "NumPy MLP (scratch)", sub: "Fastest neural · 3.9k params", val: 1.071, lo: 0.997, hi: 1.142, slope: "0.064", meta: "2.4s train", color: "#f59e0b" },
+    { name: "Temporal 1D-CNN", sub: "0.557s on synthetic truth", val: 1.162, lo: 1.091, hi: 1.231, slope: "0.066", meta: "14.5s train", color: "#a855f7" },
+    { name: "Ridge Regression", sub: "Linear L2 baseline", val: 1.210, lo: 1.133, hi: 1.280, slope: "0.081", meta: "0.3s train", color: "#3b82f6" },
+    { name: "Persistence (naive)", sub: "Repeats last lap", val: 1.430, lo: 1.346, hi: 1.515, slope: "0.085", meta: "0.0s train", color: "#64748b" },
+  ];
+  const barX0 = 405, barMaxW = 555, maxVal = 1.60;
+  // Gridlines
+  [0.4, 0.8, 1.2, 1.6].forEach(tick => {
+    const gx = barX0 + (tick / maxVal) * barMaxW;
+    el("line", { x1: gx, y1: 295, x2: gx, y2: 880, stroke: "#1e293b", "stroke-dasharray": "4 6" }, s6);
+    txt(`${tick.toFixed(1)}s`, { x: gx, y: 906, "text-anchor": "middle", fill: "#64748b", "font-size": 13, class: "mono" }, s6);
+  });
+
+  const s6Bars = [];
+  benchData.forEach((b, i) => {
+    const by = 318 + i * 94;
+    txt(b.name, { x: 388, y: by + 22, "text-anchor": "end", fill: "#f8fafc", "font-size": 19, "font-weight": 800 }, s6);
+    txt(b.sub, { x: 388, y: by + 44, "text-anchor": "end", fill: "#94a3b8", "font-size": 13.5 }, s6);
+
+    el("rect", { x: barX0, y: by + 6, width: barMaxW, height: 40, rx: 8, fill: "#0a101d" }, s6);
+    const rect = el("rect", { x: barX0, y: by + 6, width: 0, height: 40, rx: 8, fill: b.color, opacity: 0.9 }, s6);
+    const ciLine = el("line", { x1: barX0, y1: by + 26, x2: barX0, y2: by + 26, stroke: "#ffffff", "stroke-width": 2.4, opacity: 0 }, s6);
+    const ciCapL = el("line", { x1: barX0, y1: by + 18, x2: barX0, y2: by + 34, stroke: "#ffffff", "stroke-width": 2.4, opacity: 0 }, s6);
+    const ciCapR = el("line", { x1: barX0, y1: by + 18, x2: barX0, y2: by + 34, stroke: "#ffffff", "stroke-width": 2.4, opacity: 0 }, s6);
+    const valTxt = txt("0.000s", { x: barX0 + 16, y: by + 32, fill: "#ffffff", "font-size": 15.5, "font-weight": 800, class: "mono", opacity: 0 }, s6);
+    s6Bars.push({ b, rect, ciLine, ciCapL, ciCapR, valTxt, by });
+  });
+
+  // Right card: Measured 2026 F1 Circuit Pit Losses
+  card(s6, 1275, 215, 550, 745, "#e1060055", 18);
+  txt("MEASURED 2026 CIRCUIT PIT LOSSES", { x: 1310, y: 260, fill: "#ff6b6b", "font-size": 15, "font-weight": 800, "letter-spacing": 1.3, class: "mono" }, s6);
+  txt("Auto-estimated from green-flag stops (pit_loss.py)", { x: 1310, y: 288, fill: "#94a3b8", "font-size": 14 }, s6);
+
+  const circuits = [
+    ["Zandvoort", 19.56, 36],
+    ["Spa-Francorchamps", 20.75, 9],
+    ["Austin (COTA)", 21.31, 30],
+    ["Hungaroring", 22.16, 40],
+    ["Mexico City", 23.74, 20],
+    ["Singapore", 23.93, 20],
+    ["Madring", 26.68, 13],
+    ["Interlagos", 26.88, 47],
+    ["Lusail (Qatar)", 27.82, 27],
+  ];
+  const s6CircBars = [];
+  circuits.forEach(([cname, sec, n], i) => {
+    const cy = 324 + i * 66;
+    txt(cname, { x: 1310, y: cy + 16, fill: "#e2e8f0", "font-size": 15, "font-weight": 700 }, s6);
+    txt(`${n} stops`, { x: 1790, y: cy + 16, "text-anchor": "end", fill: "#64748b", "font-size": 13, class: "mono" }, s6);
+    el("rect", { x: 1310, y: cy + 26, width: 400, height: 16, rx: 8, fill: "#0a101d" }, s6);
+    const bar = el("rect", { x: 1310, y: cy + 26, width: 0, height: 16, rx: 8, fill: sec > 25 ? "#e10600" : sec > 22 ? "#f59e0b" : "#10b981" }, s6);
+    const tSec = txt(`${sec.toFixed(1)}s`, { x: 1790, y: cy + 40, "text-anchor": "end", fill: "#f8fafc", "font-size": 15, "font-weight": 800, class: "mono", opacity: 0 }, s6);
+    s6CircBars.push({ sec, bar, tSec });
+  });
+
+  // =========================================================================
+  // SCENE 7: PIT-WALL DECISION LAYER + CLOSING OUTRO
+  // =========================================================================
+  const s7 = document.getElementById("scene-7");
+  const s7Dash = el("g", {}, s7);
+  txt("PIT-WALL DECISION LAYER // FROM FORECAST TO BOX CALL", { x: 95, y: 152, fill: "#ffffff", "font-size": 38, "font-weight": 800, "letter-spacing": 1.2 }, s7Dash);
+  txt("T(k) = Σ worn[1..k] + pit_loss + Σ fresh[1..n−k]  →  Optimal Pit Lap, 1.0s Pit Window & Payback", {
+    x: 95, y: 186, fill: "#94a3b8", "font-size": 19, class: "mono"
+  }, s7Dash);
+
+  // Left Panel: Worn forecast vs Fresh pace + shaded cumulative deficit
+  card(s7Dash, 95, 215, 845, 735, "#ff3b3055", 18);
+  txt("1. STAY-OUT FORECAST VS. FRESH TYRES", { x: 130, y: 260, fill: "#ff6b6b", "font-size": 15, "font-weight": 800, "letter-spacing": 1.4, class: "mono" }, s7Dash);
+  el("line", { x1: 165, y1: 800, x2: 895, y2: 800, stroke: "#334155", "stroke-width": 1.5 }, s7Dash);
+  el("line", { x1: 165, y1: 320, x2: 165, y2: 800, stroke: "#334155", "stroke-width": 1.5 }, s7Dash);
+  // 5-lap forecast window highlight band
+  el("rect", { x: 165, y: 320, width: 220, height: 480, fill: "#00e5ff", "fill-opacity": 0.07 }, s7Dash);
+  txt("5-LAP MODEL WINDOW", { x: 275, y: 348, "text-anchor": "middle", fill: "#38bdf8", "font-size": 12.5, "font-weight": 800, class: "mono" }, s7Dash);
+
+  const wornPts = [], freshPts = [];
+  for (let i = 0; i <= 16; i++) {
+    const px = 175 + i * 44;
+    const wy = 665 - i * 16 - i * i * 0.48;
+    const fy = 742 - i * 4.5;
+    wornPts.push([px, wy]);
+    freshPts.push([px, fy]);
+  }
+  const areaD = ptsToD(wornPts) + " " + freshPts.slice().reverse().map(p => `L ${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ") + " Z";
+  const s7WearArea = el("path", { d: areaD, fill: "url(#wearFill)", opacity: 0 }, s7Dash);
+  const s7WornForecast = el("path", { d: ptsToD(wornPts.slice(0, 6)), fill: "none", stroke: "#ff3b30", "stroke-width": 5, filter: "url(#glowRed)" }, s7Dash);
+  const s7WornExtrap = el("path", { d: ptsToD(wornPts.slice(5)), fill: "none", stroke: "#ff3b30", "stroke-width": 3.5, "stroke-dasharray": "9 7" }, s7Dash);
+  const s7FreshLine = el("path", { d: ptsToD(freshPts), fill: "none", stroke: "#10b981", "stroke-width": 4.5, filter: "url(#glowGreen)" }, s7Dash);
+
+  const s7PaybackLine = el("g", { opacity: 0 }, s7Dash);
+  el("line", { x1: 615, y1: 320, x2: 615, y2: 800, stroke: "#f59e0b", "stroke-width": 2.6, "stroke-dasharray": "7 5" }, s7PaybackLine);
+  pill(s7PaybackLine, 515, 372, 200, 32, "PAYBACK (+10 LAPS)", "#2b1908", "#fbbf24", "#f59e0b");
+
+  txt("Stay Out (5-lap forecast + slope extrap.)", { x: 175, y: 860, fill: "#fca5a5", "font-size": 15, "font-weight": 700 }, s7Dash);
+  txt("Fresh Tyres (stint start + compound wear prior)", { x: 175, y: 890, fill: "#6ee7b7", "font-size": 15, "font-weight": 700 }, s7Dash);
+  txt("Shaded area = cumulative time lost on worn rubber vs. pit loss", { x: 175, y: 920, fill: "#94a3b8", "font-size": 14 }, s7Dash);
+
+  // Right Panel: Race-time parabola & Optimal Pit Window
+  card(s7Dash, 980, 215, 845, 735, "#10b98166", 18);
+  txt("2. TOTAL RACE TIME BY PIT LAP — T(k)", { x: 1015, y: 260, fill: "#6ee7b7", "font-size": 15, "font-weight": 800, "letter-spacing": 1.4, class: "mono" }, s7Dash);
+  el("line", { x1: 1050, y1: 800, x2: 1780, y2: 800, stroke: "#334155", "stroke-width": 1.5 }, s7Dash);
+  el("line", { x1: 1050, y1: 320, x2: 1050, y2: 800, stroke: "#334155", "stroke-width": 1.5 }, s7Dash);
+
+  // Optimal pit window green shaded band around x = 1320
+  const s7WindowBand = el("rect", { x: 1235, y: 320, width: 175, height: 480, fill: "#10b981", "fill-opacity": 0 }, s7Dash);
+  const s7WindowLbl = txt("1.0s PIT WINDOW (LAPS 22–26)", { x: 1322, y: 348, "text-anchor": "middle", fill: "#6ee7b7", "font-size": 13, "font-weight": 800, class: "mono", opacity: 0 }, s7Dash);
+
+  const costPts = [];
+  for (let i = 0; i <= 20; i++) {
+    const px = 1070 + i * 35;
+    const dx = i - 7.2;
+    const cy = 720 - Math.min(350, 2.05 * dx * dx);
+    costPts.push([px, cy]);
+  }
+  const s7CostCurve = el("path", { d: ptsToD(costPts), fill: "none", stroke: "#c084fc", "stroke-width": 5, filter: "url(#glowCyan)" }, s7Dash);
+  const s7OptStar = el("g", { opacity: 0 }, s7Dash);
+  el("circle", { cx: 1322, cy: 720, r: 14, fill: "#e10600", filter: "url(#glowRed)" }, s7OptStar);
+  el("circle", { cx: 1322, cy: 720, r: 26, fill: "none", stroke: "#ff6b6b", "stroke-width": 2.5 }, s7OptStar);
+  txt("OPTIMUM: LAP 24", { x: 1322, y: 768, "text-anchor": "middle", fill: "#ffffff", "font-size": 14.5, "font-weight": 800, class: "mono" }, s7OptStar);
+
+  const s7BoxCallout = el("g", { opacity: 0 }, s7Dash);
+  el("rect", { x: 1050, y: 838, width: 730, height: 82, rx: 14, fill: "#30090d", stroke: "#e10600", "stroke-width": 2.5, filter: "url(#glowRed)" }, s7BoxCallout);
+  txt("BOX BOX — PIT ON LAP 24 (+4)", { x: 1082, y: 874, fill: "#ffffff", "font-size": 24, "font-weight": 900, "letter-spacing": 2, class: "mono" }, s7BoxCallout);
+  txt("Window Laps 22–26  •  Pays back in 10 laps  •  Est. Gain +4.8s vs. staying out", { x: 1082, y: 904, fill: "#fca5a5", "font-size": 15 }, s7BoxCallout);
+
+  // Closing Outro overlay inside Scene 7 (56.0s -> 60.0s)
+  const s7Outro = el("g", { opacity: 0 }, s7);
+  el("rect", { x: 0, y: 82, width: 1920, height: 992, fill: "#060910", "fill-opacity": 0.94 }, s7Outro);
+  el("rect", { x: 340, y: 270, width: 1240, height: 520, rx: 28, fill: "url(#cardBg)", stroke: "url(#accentLine)", "stroke-width": 2.5 }, s7Outro);
+  pill(s7Outro, 760, 315, 400, 34, "READY FOR COLAB & LIVE F1", "#07241a", "#6ee7b7", "#10b98188");
+  txt("PITWINDOW", { x: 960, y: 452, "text-anchor": "middle", fill: "#ffffff", "font-size": 98, "font-weight": 900, "letter-spacing": 10 }, s7Outro);
+  txt("Clean Modular Architecture  •  From-Scratch NumPy NN  •  1D-CNN & GRU  •  Live OpenF1", {
+    x: 960, y: 515, "text-anchor": "middle", fill: "#cbd5e1", "font-size": 23, "font-weight": 500
+  }, s7Outro);
+  pill(s7Outro, 435, 575, 320, 48, "51 / 51 Tests Verified", "#0b1a2d", "#00e5ff", "#00e5ff66");
+  pill(s7Outro, 800, 575, 320, 48, "12 Real 2026 GPs", "#1b102d", "#d8b4fe", "#a855f766");
+  pill(s7Outro, 1165, 575, 320, 48, "Colab T4 GPU Ready", "#07241a", "#6ee7b7", "#10b98166");
+  txt("github.com/Metwaly-beh/BoxBox   //   Bar2-Banzeen.ipynb   //   GUIDE_CHEATSHEET.md", {
+    x: 960, y: 710, "text-anchor": "middle", fill: "#94a3b8", "font-size": 19, "font-weight": 700, class: "mono"
+  }, s7Outro);
+
+  const s7WornFLen = s7WornForecast.getTotalLength();
+  const s7WornELen = s7WornExtrap.getTotalLength();
+  const s7FreshLen = s7FreshLine.getTotalLength();
+  const s7CostLen = s7CostCurve.getTotalLength();
+
+  // =========================================================================
+  // DETERMINISTIC FRAME RENDERER: renderAt(t) for t in [0, 60]
+  // =========================================================================
+  const bgGrid = document.getElementById("bg-grid-layer");
+  const hudLabel = document.getElementById("hud-chapter-label");
+  const hudTime = document.getElementById("hud-timecode");
+  const hudProg = document.getElementById("hud-progress-bar");
+  const hudLiveDot = document.getElementById("hud-live-dot");
+
+  function sceneEnvelope(t, start, end) {
+    const fade = 0.45;
+    if (t < start - 0.05 || t > end + 0.05) return { op: 0, dy: 24, local: 0, active: false };
+    const enter = easeOutCubic(invLerp(start, start + fade, t));
+    const exit = end >= DURATION ? 1 : 1 - easeInOutCubic(invLerp(end - fade, end, t));
+    const op = clamp(Math.min(enter, exit));
+    const dy = (1 - enter) * 22;
+    return { op, dy, local: Math.max(0, t - start), active: true };
+  }
+
+  function renderAt(t) {
+    t = clamp(t, 0, DURATION);
+
+    // Subtle parallax background drift
+    const gx = (t * 8) % 60;
+    const gy = (t * 4) % 60;
+    bgGrid.setAttribute("transform", `translate(${-gx.toFixed(2)}, ${-gy.toFixed(2)})`);
+
+    // Top HUD updates
+    const mm = String(Math.floor(t / 60)).padStart(2, "0");
+    const ss = String(Math.floor(t % 60)).padStart(2, "0");
+    const cs = String(Math.floor((t % 1) * 100)).padStart(2, "0");
+    hudTime.textContent = `${mm}:${ss}.${cs}`;
+    hudProg.setAttribute("width", (1920 * (t / DURATION)).toFixed(1));
+    hudLiveDot.setAttribute("opacity", (0.55 + 0.45 * Math.sin(t * 5.0)).toFixed(2));
+
+    let activeIdx = 0;
+    SCENES.forEach((sc, idx) => {
+      if (t >= sc.start) activeIdx = idx;
+      const done = t >= sc.end;
+      const cur = t >= sc.start && t < sc.end;
+      chapRects[idx].setAttribute("fill", cur ? "#00e5ff" : done ? "#10b981" : "#1e293b");
+    });
+    hudLabel.textContent = SCENES[activeIdx].label;
+
+    // --- SCENE 1 ---
+    {
+      const env = sceneEnvelope(t, 0.0, 6.5);
+      s1.setAttribute("opacity", env.op.toFixed(3));
+      if (env.active) {
+        const lt = env.local;
+        const draw = easeInOutCubic(invLerp(0.0, 2.2, lt));
+        s1TrackGlow.setAttribute("stroke-dasharray", `${s1TrackLen}`);
+        s1TrackGlow.setAttribute("stroke-dashoffset", `${(s1TrackLen * (1 - draw)).toFixed(1)}`);
+
+        const carPos = s1TrackGlow.getPointAtLength(((lt * 0.24) % 1) * s1TrackLen);
+        s1CarDot.setAttribute("cx", carPos.x.toFixed(1));
+        s1CarDot.setAttribute("cy", carPos.y.toFixed(1));
+        s1CarRing.setAttribute("cx", carPos.x.toFixed(1));
+        s1CarRing.setAttribute("cy", carPos.y.toFixed(1));
+        s1CarRing.setAttribute("r", (16 + 10 * ((lt * 1.6) % 1)).toFixed(1));
+        s1CarRing.setAttribute("opacity", (0.75 * (1 - ((lt * 1.6) % 1))).toFixed(2));
+
+        const pitOp = easeOutCubic(invLerp(1.6, 2.5, lt));
+        s1PitPath.setAttribute("opacity", pitOp.toFixed(2));
+        s1PitBadge.setAttribute("opacity", pitOp.toFixed(2));
+
+        const heroScale = 0.94 + 0.06 * easeOutBack(invLerp(0.2, 1.3, lt));
+        s1Hero.setAttribute("transform", `translate(960 440) scale(${heroScale.toFixed(4)}) translate(-960 -440)`);
+
+        s1Cards.forEach((c, i) => {
+          const p = easeOutCubic(invLerp(2.0 + i * 0.45, 2.75 + i * 0.45, lt));
+          c.setAttribute("opacity", p.toFixed(3));
+          c.setAttribute("transform", `translate(0, ${((1 - p) * 28).toFixed(1)})`);
+        });
+      }
+    }
+
+    // --- SCENE 2 ---
+    {
+      const env = sceneEnvelope(t, 6.5, 15.5);
+      s2.setAttribute("opacity", env.op.toFixed(3));
+      s2.setAttribute("transform", `translate(0, ${env.dy.toFixed(1)})`);
+      if (env.active) {
+        const lt = env.local;
+        const timings = [0.2, 1.0, 1.9, 2.3, 3.2, 4.0];
+        s2NodeEls.forEach((g, i) => {
+          const p = easeOutCubic(invLerp(timings[i], timings[i] + 0.75, lt));
+          g.setAttribute("opacity", p.toFixed(3));
+          g.setAttribute("transform", `translate(0, ${((1 - p) * 24).toFixed(1)})`);
+        });
+        s2Edges.forEach((p, i) => {
+          const ep = easeOutCubic(invLerp(0.8 + i * 0.55, 1.45 + i * 0.55, lt));
+          p.setAttribute("opacity", ep.toFixed(3));
+        });
+        s2Packets.forEach((pk, i) => {
+          const show = lt > 1.2 + i * 0.5;
+          pk.dot.setAttribute("opacity", show ? "0.95" : "0");
+          if (show) {
+            const u = ((lt * 0.72 + i * 0.23) % 1);
+            const pt = pk.path.getPointAtLength(u * pk.len);
+            pk.dot.setAttribute("cx", pt.x.toFixed(1));
+            pk.dot.setAttribute("cy", pt.y.toFixed(1));
+          }
+        });
+        const shP = easeOutCubic(invLerp(5.0, 6.0, lt));
+        s2Shields.setAttribute("opacity", shP.toFixed(3));
+        s2Shields.setAttribute("transform", `translate(0, ${((1 - shP) * 18).toFixed(1)})`);
+      }
+    }
+
+    // --- SCENE 3 ---
+    {
+      const env = sceneEnvelope(t, 15.5, 24.5);
+      s3.setAttribute("opacity", env.op.toFixed(3));
+      s3.setAttribute("transform", `translate(0, ${env.dy.toFixed(1)})`);
+      if (env.active) {
+        const lt = env.local;
+        const morph = easeInOutCubic(invLerp(1.3, 4.3, lt));
+        const fuelKg = lerp(110.0, 12.0, morph);
+        s3FuelFill.setAttribute("width", (466 * (fuelKg / 110.0)).toFixed(1));
+        s3FuelTxt.textContent = `${fuelKg.toFixed(1)} kg`;
+
+        const blended = s3RawPts.map((rp, i) => [rp[0], lerp(rp[1], s3FcPts[i][1], morph)]);
+        s3MorphLine.setAttribute("d", ptsToD(blended));
+
+        // Outliers appear then vanish as cleaning rules trigger
+        s3Outliers.forEach((og, i) => {
+          const appear = easeOutCubic(invLerp(0.4 + i * 0.25, 0.9 + i * 0.25, lt));
+          const vanish = 1 - easeInOutCubic(invLerp(2.4 + i * 0.3, 3.2 + i * 0.3, lt));
+          og.setAttribute("opacity", (appear * vanish).toFixed(3));
+        });
+
+        // 5 target arcs animate sequentially
+        s3Arcs.forEach((a, i) => {
+          const ap = easeOutCubic(invLerp(3.0 + i * 0.55, 3.85 + i * 0.55, lt));
+          a.path.setAttribute("stroke-dasharray", i === 4 ? "6 6" : `${a.len}`);
+          a.path.setAttribute("stroke-dashoffset", i === 4 ? `${((1 - ap) * 180).toFixed(1)}` : `${(a.len * (1 - ap)).toFixed(1)}`);
+          a.path.setAttribute("opacity", ap > 0.02 ? "1" : "0");
+          a.lbl.setAttribute("opacity", easeOutCubic(invLerp(3.55 + i * 0.55, 4.05 + i * 0.55, lt)).toFixed(3));
+        });
+      }
+    }
+
+    // --- SCENE 4 ---
+    {
+      const env = sceneEnvelope(t, 24.5, 34.0);
+      s4.setAttribute("opacity", env.op.toFixed(3));
+      s4.setAttribute("transform", `translate(0, ${env.dy.toFixed(1)})`);
+      if (env.active) {
+        const lt = env.local;
+        const isBack = lt >= 4.2;
+        if (!isBack) {
+          s4PhaseText.textContent = "FORWARD PASS:  Z = X W + b";
+          s4PhaseText.setAttribute("fill", "#00e5ff");
+          s4PhaseRect.setAttribute("fill", "#08293a");
+          s4PhaseRect.setAttribute("stroke", "#00e5ff88");
+        } else {
+          s4PhaseText.textContent = "BACKPROP:  dW = Xᵀ dZ  →  AdamW";
+          s4PhaseText.setAttribute("fill", "#fbbf24");
+          s4PhaseRect.setAttribute("fill", "#2b1908");
+          s4PhaseRect.setAttribute("stroke", "#f59e0b88");
+        }
+
+        // Wave progress across layers 0..3 (forward) then 3..0 (backward)
+        const wave = !isBack ? (lt / 3.8) * 3.6 : 3.2 - ((lt - 4.2) / 4.2) * 3.6;
+        nnEdges.forEach(e => {
+          const dist = Math.abs(e.layer + 0.5 - wave);
+          const hot = clamp(1 - dist * 1.15);
+          e.line.setAttribute("stroke", hot > 0.1 ? (isBack ? "#f59e0b" : "#00e5ff") : "#334155");
+          e.line.setAttribute("stroke-width", (1.2 + hot * 2.2).toFixed(2));
+          e.line.setAttribute("opacity", (0.28 + hot * 0.65).toFixed(2));
+        });
+        nnNodeEls.forEach(n => {
+          const dist = Math.abs(n.ci - wave);
+          const hot = clamp(1 - dist * 1.1);
+          if (!n.isMasked) {
+            n.circ.setAttribute("fill", hot > 0.25 ? (isBack ? "#451a03" : "#083344") : "#0e172a");
+            n.circ.setAttribute("r", (15.5 + hot * 4.5).toFixed(1));
+          }
+        });
+
+        // Reveal finite-difference gradient check rows
+        s4GradEls.forEach((g, i) => {
+          const p = easeOutCubic(invLerp(3.2 + i * 0.42, 3.85 + i * 0.42, lt));
+          g.setAttribute("opacity", p.toFixed(3));
+          g.setAttribute("transform", `translate(${((1 - p) * 24).toFixed(1)}, 0)`);
+        });
+        const tb = easeOutBack(invLerp(5.8, 6.7, lt));
+        s4TestBadge.setAttribute("opacity", clamp(tb).toFixed(3));
+        s4TestBadge.setAttribute("transform", `translate(1485 902) scale(${(0.9 + 0.1 * tb).toFixed(3)}) translate(-1485 -902)`);
+      }
+    }
+
+    // --- SCENE 5 ---
+    {
+      const env = sceneEnvelope(t, 34.0, 42.5);
+      s5.setAttribute("opacity", env.op.toFixed(3));
+      s5.setAttribute("transform", `translate(0, ${env.dy.toFixed(1)})`);
+      if (env.active) {
+        const lt = env.local;
+        const scanIdx = Math.min(7, Math.floor(2 + (lt / 6.5) * 6));
+        const scanU = easeInOutCubic(invLerp(0.4, 5.5, lt));
+        s5ScanRect.setAttribute("x", (128 + scanU * 7 * 206).toFixed(1));
+
+        // Pulse CNN dilated arcs
+        s5CnnArcs.forEach(a => {
+          const pulse = a.highlight ? 0.65 + 0.35 * Math.sin(lt * 4.5 - a.stage * 1.4) : 0.22;
+          a.el.setAttribute("opacity", pulse.toFixed(2));
+        });
+
+        // Pulse GRU recurrent state token left -> right across cells 0..3
+        const gProg = (lt * 0.55) % 1;
+        const gx = 1098 + gProg * 570;
+        s5GruPulse.setAttribute("cx", gx.toFixed(1));
+        s5GruCells.forEach((box, idx) => {
+          const cx = 1098 + idx * 190;
+          const hot = clamp(1 - Math.abs(gx - cx) / 140);
+          box.setAttribute("fill", hot > 0.3 ? "#08352a" : (idx === 3 ? "#082d22" : "#0d1929"));
+        });
+      }
+    }
+
+    // --- SCENE 6 ---
+    {
+      const env = sceneEnvelope(t, 42.5, 51.0);
+      s6.setAttribute("opacity", env.op.toFixed(3));
+      s6.setAttribute("transform", `translate(0, ${env.dy.toFixed(1)})`);
+      if (env.active) {
+        const lt = env.local;
+        s6Bars.forEach((item, i) => {
+          const p = easeOutCubic(invLerp(0.4 + i * 0.28, 1.85 + i * 0.28, lt));
+          const curVal = item.b.val * p;
+          const w = (curVal / maxVal) * barMaxW;
+          item.rect.setAttribute("width", w.toFixed(1));
+
+          const xLo = barX0 + (item.b.lo / maxVal) * barMaxW;
+          const xHi = barX0 + (item.b.hi / maxVal) * barMaxW;
+          const ciOp = easeOutCubic(invLerp(1.6 + i * 0.28, 2.2 + i * 0.28, lt));
+          item.ciLine.setAttribute("x1", xLo.toFixed(1));
+          item.ciLine.setAttribute("x2", xHi.toFixed(1));
+          item.ciLine.setAttribute("opacity", ciOp.toFixed(2));
+          item.ciCapL.setAttribute("x1", xLo.toFixed(1));
+          item.ciCapL.setAttribute("x2", xLo.toFixed(1));
+          item.ciCapL.setAttribute("opacity", ciOp.toFixed(2));
+          item.ciCapR.setAttribute("x1", xHi.toFixed(1));
+          item.ciCapR.setAttribute("x2", xHi.toFixed(1));
+          item.ciCapR.setAttribute("opacity", ciOp.toFixed(2));
+
+          item.valTxt.textContent = `${curVal.toFixed(3)}s  [${item.b.lo.toFixed(2)}–${item.b.hi.toFixed(2)}]`;
+          item.valTxt.setAttribute("x", (Math.max(barX0 + w, xHi) + 16).toFixed(1));
+          item.valTxt.setAttribute("opacity", (p > 0.15 ? 1 : 0).toString());
+        });
+
+        s6CircBars.forEach((c, i) => {
+          const p = easeOutCubic(invLerp(1.2 + i * 0.18, 2.3 + i * 0.18, lt));
+          c.bar.setAttribute("width", (400 * (c.sec / 30.0) * p).toFixed(1));
+          c.tSec.setAttribute("opacity", p.toFixed(2));
+        });
+      }
+    }
+
+    // --- SCENE 7 ---
+    {
+      const env = sceneEnvelope(t, 51.0, 60.0);
+      s7.setAttribute("opacity", env.op.toFixed(3));
+      if (env.active) {
+        const lt = env.local;
+        const p1 = easeInOutCubic(invLerp(0.2, 1.6, lt));
+        const p2 = easeInOutCubic(invLerp(1.2, 2.6, lt));
+        const p3 = easeInOutCubic(invLerp(1.0, 3.0, lt));
+
+        s7WornForecast.setAttribute("stroke-dasharray", `${s7WornFLen}`);
+        s7WornForecast.setAttribute("stroke-dashoffset", `${(s7WornFLen * (1 - p1)).toFixed(1)}`);
+        s7WornExtrap.setAttribute("opacity", p2.toFixed(2));
+        s7FreshLine.setAttribute("stroke-dasharray", `${s7FreshLen}`);
+        s7FreshLine.setAttribute("stroke-dashoffset", `${(s7FreshLen * (1 - p1)).toFixed(1)}`);
+        s7WearArea.setAttribute("opacity", easeOutCubic(invLerp(1.6, 2.6, lt)).toFixed(3));
+        s7PaybackLine.setAttribute("opacity", easeOutCubic(invLerp(2.1, 2.9, lt)).toFixed(3));
+
+        s7CostCurve.setAttribute("stroke-dasharray", `${s7CostLen}`);
+        s7CostCurve.setAttribute("stroke-dashoffset", `${(s7CostLen * (1 - p3)).toFixed(1)}`);
+
+        const winOp = easeOutCubic(invLerp(2.4, 3.2, lt));
+        s7WindowBand.setAttribute("fill-opacity", (0.16 * winOp).toFixed(3));
+        s7WindowLbl.setAttribute("opacity", winOp.toFixed(3));
+        s7OptStar.setAttribute("opacity", easeOutBack(invLerp(2.7, 3.4, lt)).toFixed(3));
+        s7BoxCallout.setAttribute("opacity", easeOutCubic(invLerp(3.0, 3.7, lt)).toFixed(3));
+
+        // Outro card glides in cleanly at t = 56.0s (lt = 5.0s)
+        const outroP = easeInOutCubic(invLerp(4.8, 5.8, lt));
+        s7Outro.setAttribute("opacity", outroP.toFixed(3));
+      }
+    }
+  }
+
+  // Expose deterministic hook for headless Chromium frame capture
+  window.DURATION = DURATION;
+  window.renderAt = renderAt;
+
+  const params = new URLSearchParams(window.location.search);
+  const captureMode = params.get("capture") === "1";
+  if (captureMode) {
+    document.body.classList.add("capture-mode");
+    renderAt(0);
+    return;
+  }
+
+  // Interactive browser playback mode
+  const btn = document.getElementById("btn-play");
+  const scrub = document.getElementById("scrubber");
+  const readout = document.getElementById("time-readout");
+  let playing = true, curT = 0, lastTs = performance.now();
+
+  btn.addEventListener("click", () => {
+    playing = !playing;
+    btn.textContent = playing ? "Pause" : "Play";
+    lastTs = performance.now();
+  });
+  scrub.addEventListener("input", () => {
+    curT = parseFloat(scrub.value);
+    renderAt(curT);
+    readout.textContent = `${curT.toFixed(1)}s / ${DURATION.toFixed(1)}s`;
+  });
+
+  function tick(now) {
+    const dt = (now - lastTs) / 1000;
+    lastTs = now;
+    if (playing) {
+      curT = (curT + dt) % DURATION;
+      scrub.value = curT.toFixed(2);
+      readout.textContent = `${curT.toFixed(1)}s / ${DURATION.toFixed(1)}s`;
+      renderAt(curT);
+    }
+    requestAnimationFrame(tick);
+  }
+  renderAt(0);
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

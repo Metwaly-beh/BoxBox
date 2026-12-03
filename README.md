@@ -6,7 +6,7 @@
 
 Given a driver's current lap, tyre state, recent pace history, telemetry, and track conditions, **PitWindow** forecasts the next **5 laps of fuel-corrected race pace**, evaluates six model families (from Persistence and Ridge/XGBoost to a from-scratch **NumPy neural network engine** and PyTorch **Causal 1D-CNN & GRU** sequence models), and feeds the forecast into a track-specific pit-loss simulator to output an actionable **optimal pit lap, pit window, and payback lap**.
 
-> Looking for a plain-English walkthrough of every file, equation, and command? Read [GUIDE_CHEATSHEET.md](GUIDE_CHEATSHEET.md).
+> Looking for a plain-English walkthrough of every file, equation, and command? Read [GUIDE_CHEATSHEET.md](GUIDE_CHEATSHEET.md) or watch the 1080p vector architecture explainer video ([media/pitwall_explainer.mp4](media/pitwall_explainer.mp4) / interactive [media/pitwall_explainer.html](media/pitwall_explainer.html)).
 
 ---
 
@@ -163,6 +163,9 @@ tests/
   test_pitwall.py      37 tests covering Part 1 pipeline, causality, OpenF1 adapter, strategy & E2E demo
   test_nn.py           14 tests covering finite-difference gradient checking (< 1e-6) for Dense/Conv1D/LayerNorm/activations/losses, optimizers, NumPy MLP & CNN, and PyTorch 1D-CNN/GRU
 Bar2-Banzeen.ipynb     clean, Colab-ready, story-driven end-to-end notebook
+media/
+  pitwall_explainer.mp4   60s 1080p vector motion graphics architecture explainer (with voiceover)
+  pitwall_explainer.html  interactive browser-playable SVG motion graphics source
 GUIDE_CHEATSHEET.md    plain-English code guide, math cheatsheet & runbook
 requirements.txt       portable dependencies for local & Colab
 ```
